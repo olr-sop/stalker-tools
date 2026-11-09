@@ -63,6 +63,8 @@ const state = {
   hoverSmart: null,
   hoverSpawn: null,
   levelTextures: new Map(),
+  levelTextureCache: new Map(),
+  levelTextureVariant: new Map(),
   levelTextureLoading: new Set(),
   aiAtlas: null,
   aiAtlasDark: null,
@@ -507,31 +509,82 @@ function loadAITexture() {
   image.src = '/api/textures/ai_arrows';
 }
 
-function levelHasTexture(levelId) {
+function levelTextureVariants(levelId) {
   const placement = mapPlacement(levelId);
-  return !!(placement && (placement.texture || placement.texture_mini));
+  return (placement && placement.texture_variants) || [];
 }
 
-function loadLevelTexture(levelId) {
-  if (state.levelTextures.has(levelId) || state.levelTextureLoading.has(levelId)) return;
-  if (!levelHasTexture(levelId)) return;
+function levelTextureLabel(variant) {
+  return String(variant || '').split('/').pop().replace('#', ' #');
+}
+
+function currentLevelTextureVariant(levelId) {
+  const variants = levelTextureVariants(levelId);
+  return state.levelTextureVariant.get(levelId) || variants[0] || null;
+}
+
+function updateLevelTextureSelect(levelId) {
+  const row = $('level-texture-row');
+  const select = $('level-texture-select');
+  if (!row || !select) return;
+  const variants = levelTextureVariants(levelId);
+  if (variants.length <= 1) {
+    row.classList.add('mode-hidden');
+    select.innerHTML = '';
+    return;
+  }
+  row.classList.remove('mode-hidden');
+  select.innerHTML = '';
+  for (const variant of variants) {
+    const option = document.createElement('option');
+    option.value = variant;
+    option.textContent = levelTextureLabel(variant);
+    select.appendChild(option);
+  }
+  const current = currentLevelTextureVariant(levelId);
+  if (current) select.value = current;
+}
+
+function redrawLevelTexture(levelId) {
+  if (state.view === 'map' && state.style.showMapMinimaps) {
+    draw();
+  } else if ((state.view === 'level' || state.view === 'ai')
+      && state.levelId === levelId) {
+    draw();
+  }
+}
+
+function loadLevelTexture(levelId, variant = null) {
+  const variants = levelTextureVariants(levelId);
+  if (!variants.length) return;
+  const chosen = variant || currentLevelTextureVariant(levelId) || variants[0];
+  state.levelTextureVariant.set(levelId, chosen);
+  if (state.levelId === levelId) updateLevelTextureSelect(levelId);
+  const key = `${levelId}::${chosen}`;
+  const cached = state.levelTextureCache.get(key);
+  if (cached) {
+    state.levelTextures.set(levelId, cached);
+    redrawLevelTexture(levelId);
+    return;
+  }
+  if (state.levelTextureLoading.has(key)) return;
   const level = state.levelById.get(levelId);
   if (!level) return;
-  state.levelTextureLoading.add(levelId);
+  state.levelTextureLoading.add(key);
   const image = new Image();
   image.onload = () => {
+    state.levelTextureCache.set(key, image);
+    state.levelTextureLoading.delete(key);
+    if (currentLevelTextureVariant(levelId) !== chosen) return;
     state.levelTextures.set(levelId, image);
-    state.levelTextureLoading.delete(levelId);
-    if (state.view === 'map' && state.style.showMapMinimaps) {
-      draw();
-    } else if (state.levelId === levelId && (state.view === 'level' || state.view === 'ai')) {
-      draw();
-    }
+    if (state.levelId === levelId) updateLevelTextureSelect(levelId);
+    redrawLevelTexture(levelId);
   };
   image.onerror = () => {
-    state.levelTextureLoading.delete(levelId);
+    state.levelTextureLoading.delete(key);
   };
-  image.src = `/api/textures/level/${encodeURIComponent(level.name)}`;
+  image.src = `/api/textures/level/${encodeURIComponent(level.name)}`
+    + `?variant=${encodeURIComponent(chosen)}`;
 }
 
 function loadAllLevelTextures() {
@@ -1076,6 +1129,7 @@ function setView(view) {
       }
     }
     updateModeUI();
+    updateLevelTextureSelect(state.levelId);
     fit();
     return;
   }
@@ -2698,6 +2752,20 @@ function drawOverlayInfo() {
 
 function drawMapLegend(startY) {
   const items = [];
+  if (state.view === 'ai' && state.ai) {
+    if (state.style.aiRegions) {
+      items.push({ kind: 'square', color: '#8fb4d8', label: 'регион = graph point' });
+    }
+    if (state.style.aiLinks) {
+      items.push({ kind: 'line', color: 'rgba(170, 205, 235, 0.7)', label: 'линк AI-сетки' });
+    }
+    if (state.style.aiOneWay) {
+      items.push({ kind: 'line', color: '#ff6b6b', label: 'one-way линк' });
+    }
+    if (state.style.aiNodes) {
+      items.push({ kind: 'circle', color: '#e1f0fc', label: 'нода AI' });
+    }
+  }
   if (state.style.showGameGraph) {
     if (state.style.showVertices) {
       items.push({ kind: 'circle', color: '#c3d2e3', label: 'вершина гейм-графа' });
@@ -2887,6 +2955,22 @@ function parseAIMap(aiBuffer, gctBuffer, levelId) {
     regions[i] = gdv.getUint16(dataOffset + i * 6, true);
   }
 
+  const oneWayLinks = [];
+  for (let i = 0; i < count; i += 1) {
+    for (let k = 0; k < 4; k += 1) {
+      const target = links[i * 4 + k];
+      if (target >= count) continue;
+      let reverse = false;
+      for (let r = 0; r < 4; r += 1) {
+        if (links[target * 4 + r] === i) {
+          reverse = true;
+          break;
+        }
+      }
+      if (!reverse) oneWayLinks.push([i, target]);
+    }
+  }
+
   return {
     levelId,
     header: {
@@ -2897,6 +2981,7 @@ function parseAIMap(aiBuffer, gctBuffer, levelId) {
     xIndex,
     zIndex,
     regions,
+    oneWayLinks,
     raster: null,
   };
 }
@@ -2958,12 +3043,15 @@ function drawAIMap() {
   const count = header.count;
   const scale = state.transform.scale;
   const cell = header.cell_size;
+  drawLevelBackdrop();
   const x0 = screenX(header.min[0]);
   const y0 = screenY(header.max[2]);
   const width = header.column_length * cell * scale;
   const height = header.row_length * cell * scale;
   ctx.imageSmoothingEnabled = scale <= 3;
+  ctx.globalAlpha = 0.68;
   ctx.drawImage(ai.raster, x0, y0, width, height);
+  ctx.globalAlpha = 1;
   ctx.imageSmoothingEnabled = false;
 
   if (state.style.aiNodes && scale > 3.5 && count <= AI_NODE_DRAW_LIMIT) {
@@ -3008,45 +3096,68 @@ function drawAIMap() {
     ctx.globalAlpha = 1;
   }
 
-  if (scale > 6 && count <= AI_NODE_DRAW_LIMIT && state.style.aiLinks) {
+  const showAiLinks = state.style.aiLinks;
+  const showAiOneWay = state.style.aiOneWay;
+  if (showAiLinks || showAiOneWay) {
     const left = world(0, 0);
     const right = world(state.width, state.height);
     const minX = Math.min(left.x, right.x);
     const maxX = Math.max(left.x, right.x);
     const minZ = Math.min(left.z, right.z);
     const maxZ = Math.max(left.z, right.z);
-    const count = header.count;
-    const oneWay = state.style.aiOneWay;
-    ctx.lineWidth = 1;
-    for (let i = 0; i < count; i += 1) {
-      const x = header.min[0] + ai.xIndex[i] * cell;
-      const z = header.min[2] + ai.zIndex[i] * cell;
-      if (x < minX || x > maxX || z < minZ || z > maxZ) continue;
-      const sx = screenX(x);
-      const sy = screenY(z);
-      for (let k = 0; k < 4; k += 1) {
-        const target = ai.links[i * 4 + k];
-        if (target >= count) continue;
+
+    if (showAiLinks) {
+      let step = 1;
+      if (scale < 3) step = Math.max(1, Math.round(count / 4000));
+      else if (scale < 6) step = Math.max(1, Math.round(count / 8000));
+      else if (scale < 10) step = Math.max(1, Math.round(count / 20000));
+      const alpha = scale < 2 ? 0.10 : scale < 6 ? 0.18 : scale < 12 ? 0.28 : 0.38;
+      ctx.strokeStyle = `rgba(170, 205, 235, ${alpha})`;
+      ctx.lineWidth = Math.max(0.35, 0.7 * state.style.edgeWidth)
+        * (scale < 1 ? 0.75 : 1);
+      for (let i = 0; i < count; i += step) {
+        const x = header.min[0] + ai.xIndex[i] * cell;
+        const z = header.min[2] + ai.zIndex[i] * cell;
+        if (x < minX || x > maxX || z < minZ || z > maxZ) continue;
+        const sx = screenX(x);
+        const sy = screenY(z);
+        for (let k = 0; k < 4; k += 1) {
+          const target = ai.links[i * 4 + k];
+          if (target >= count) continue;
+          const reverse = hasAILink(ai, target, i);
+          if (showAiOneWay && !reverse) continue;
+          if (step === 1 && reverse && target < i) continue;
+          const tx = header.min[0] + ai.xIndex[target] * cell;
+          const tz = header.min[2] + ai.zIndex[target] * cell;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(screenX(tx), screenY(tz));
+          ctx.stroke();
+        }
+      }
+    }
+
+    if (showAiOneWay && ai.oneWayLinks.length) {
+      const alpha = scale < 1 ? 0.55 : scale < 4 ? 0.72 : 0.9;
+      ctx.strokeStyle = `rgba(255, 107, 107, ${alpha})`;
+      ctx.lineWidth = Math.max(0.55, 1.2 * state.style.edgeWidth)
+        * (scale < 1 ? 0.8 : 1);
+      for (const [i, target] of ai.oneWayLinks) {
+        const x = header.min[0] + ai.xIndex[i] * cell;
+        const z = header.min[2] + ai.zIndex[i] * cell;
+        if (x < minX || x > maxX || z < minZ || z > maxZ) continue;
         const tx = header.min[0] + ai.xIndex[target] * cell;
         const tz = header.min[2] + ai.zIndex[target] * cell;
+        const sx = screenX(x);
+        const sy = screenY(z);
         const tsx = screenX(tx);
         const tsy = screenY(tz);
-        const reverse = hasAILink(ai, target, i);
-        if (!reverse) {
-          if (!oneWay) continue;
-          ctx.strokeStyle = 'rgba(255, 107, 107, 0.92)';
-          ctx.lineWidth = 1.5 * state.style.edgeWidth;
-        } else {
-          if (scale < 20) continue;
-          ctx.strokeStyle = 'rgba(170, 205, 235, 0.07)';
-          ctx.lineWidth = 0.6 * state.style.edgeWidth;
-        }
         ctx.beginPath();
         ctx.moveTo(sx, sy);
         ctx.lineTo(tsx, tsy);
         ctx.stroke();
-        if (!reverse) {
-          drawArrow(sx, sy, tsx, tsy, 'rgba(255, 107, 107, 0.95)', edgeArrowSize(4));
+        if (scale > 1.2) {
+          drawArrow(sx, sy, tsx, tsy, 'rgba(255, 107, 107, 0.95)', edgeArrowSize(3));
         }
       }
     }
@@ -3594,6 +3705,7 @@ function setLevel(levelId) {
   state.anim = null;
   $('btn-animate').disabled = true;
   loadLevelTexture(levelId);
+  updateLevelTextureSelect(levelId);
   loadNames(levelId);
   fit();
   draw();
@@ -4339,6 +4451,10 @@ $('show-ai-layer').addEventListener('change', () => {
   updateLayerBadges();
 });
 $('fit').addEventListener('click', fit);
+$('level-texture-select').addEventListener('change', () => {
+  if (state.levelId == null) return;
+  loadLevelTexture(state.levelId, $('level-texture-select').value);
+});
 for (const id of ['show-vertices', 'show-edges', 'show-restricted',
   'show-transitions', 'show-oneway', 'show-names',
   'ai-region', 'ai-nodes', 'ai-links', 'ai-oneway', 'ai-graph']) {
@@ -4547,10 +4663,10 @@ const TOOLTIPS = {
   'btn-animate': 'Анимировать маркер по найденному пути',
   'anim-speed': 'Скорость анимации в м/с (20…3000)',
   'ai-load': 'Загрузить level.ai + level.gct для выбранного уровня',
-  'ai-region': 'Раскрасить AI-сетку по регионам cross table (граф-поинтам)',
+  'ai-region': 'Регион = ближайший graph point из level.gct; один цвет — один graph point',
   'ai-nodes': 'Показать ноды AI-сетки стрелками как в SDK; при малом масштабе приближает',
-  'ai-links': 'Показывать линки AI-сетки',
-  'ai-oneway': 'Подсвечивать односторонние линки AI-сетки красным',
+  'ai-links': 'Показывать все локальные связи AI-нод; на мелком масштабе прореживаются',
+  'ai-oneway': 'Показывать только односторонние связи красным; работают независимо от «всех линков»',
   'ai-graph': 'Показывать гейм-граф поверх AI-сетки',
   'show-level-bg': 'Показывать миникарту уровня под графом (можно отключить для лучшей видимости графа)',
   'show-global-map': 'Показывать глобальную карту мира под графами на вкладке «Общая карта»',

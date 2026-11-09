@@ -75,6 +75,10 @@
         <div class="style-row"><label>прозрачность</label>
           <input id="bg-opacity" type="range" min="0" max="100" step="5" value="55">
           <span id="bg-opacity-value">55</span></div>
+        <div class="row small mode-hidden" id="level-texture-row">
+          <span class="muted">текстура</span>
+          <select id="level-texture-select" title="Вариант текстуры миникарты уровня"></select>
+        </div>
       </div>
     </details>
 
@@ -144,14 +148,24 @@
         <div class="row small">
           <label><input type="checkbox" id="ai-region" checked> регионы</label>
           <label><input type="checkbox" id="ai-nodes"> ноды</label>
-          <label><input type="checkbox" id="ai-links" checked> линки</label>
+          <label><input type="checkbox" id="ai-links" checked> все линки</label>
           <label><input type="checkbox" id="ai-oneway" checked> one-way</label>
           <label><input type="checkbox" id="ai-graph" checked> граф поверх</label>
         </div>
         <div class="hint">
-          AI-сетка доступна только в подробном просмотре уровня. «Регионы» — cross table:
-          каждая нода привязана к ближайшему graph point из <code>game.graph</code>,
-          это не ресурсные блоки. «Ноды» приближает до 22×; красные линки — односторонние.
+          «Регионы» — <code>tGraphIndex</code> из <code>level.gct</code>:
+          для каждой AI-ноды это индекс ближайшего graph point из
+          <code>game.graph</code>. Один цвет = один graph point, это не
+          ресурсные блоки. По этой привязке игра переводит локальную AI-сетку
+          в game graph: ALife-реестр, online/offline, смарт-террейны и
+          межлевельные маршруты. Границы рваные, потому что берётся ближайший
+          graph point, а не разметка локации.
+        </div>
+        <div class="hint">
+          «Все линки» — локальные связи AI-нод. «one-way» — асимметричные
+          связи (A→B есть, B→A нет), они красные и видны при любом масштабе.
+          На мелком масштабе обычные линки прореживаются, на крупном
+          показываются полностью.
         </div>
       </div>
     </details>

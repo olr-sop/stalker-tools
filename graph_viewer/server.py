@@ -84,7 +84,7 @@ class ViewerState:
         self._smart_terrains: dict | None = None
         self._spawn_objects: dict | None = None
         self._section_paths: dict[str, str] | None = None
-        self._textures: dict[tuple[str, str | None], tuple[str, bytes]] = {}
+        self._textures: dict[tuple[str, str | None, str | None], tuple[str, bytes]] = {}
         self._texture_cache = TextureCache(cache_dir or (TOOL_DIR / "cache" / "textures"))
         self._lock = threading.Lock()
 
@@ -696,8 +696,9 @@ class ViewerState:
         self._smart_terrains = payload
         return payload
 
-    def texture(self, kind: str, level_name: str | None = None) -> bytes:
-        key = (kind, level_name)
+    def texture(self, kind: str, level_name: str | None = None,
+                variant: str | None = None) -> bytes:
+        key = (kind, level_name, variant)
         if kind == "global_map":
             path = self.paths.global_map_texture
             if path is None:
@@ -714,12 +715,16 @@ class ViewerState:
             if not level_name:
                 raise ValueError("level name is required")
             placement = self.maps().get("levels", {}).get(level_name, {})
-            relative = placement.get("texture") or placement.get("texture_mini")
+            variants = placement.get("texture_variants") or []
+            relative = variant or placement.get("texture") or placement.get("texture_mini")
+            if variant and variant not in variants:
+                raise ValueError(f"unknown texture variant for {level_name}: {variant}")
             path = self.paths.texture_file(relative)
             if path is None:
                 raise FileNotFoundError(f"level texture not found for {level_name}")
             converter = lambda source: dds_to_png_auto(source, max_side=1024)  # noqa: E731
-            cache_name = f"level_{level_name}"
+            suffix = re.sub(r"[^A-Za-z0-9_.-]+", "_", variant) if variant else "base"
+            cache_name = f"level_{level_name}_{suffix}"
         else:
             raise KeyError(kind)
 
@@ -729,7 +734,8 @@ class ViewerState:
             return cached[1]
 
         cache_key = (
-            f"{self.paths.gamedata.resolve()}::{kind}::{level_name or ''}"
+            f"{self.paths.gamedata.resolve()}::{kind}::{level_name or ''}::"
+            f"{variant or ''}"
         )
         data = self._texture_cache.get(
             cache_key, path, converter, digest=digest, name=cache_name)
@@ -898,7 +904,9 @@ class ViewerHandler(BaseHTTPRequestHandler):
                 return
             if path.startswith("/api/textures/level/"):
                 name = path[len("/api/textures/level/"):]
-                self._send(HTTPStatus.OK, self.state.texture("level", name),
+                query = parse_qs(parsed.query)
+                variant = (query.get("variant") or [None])[0]
+                self._send(HTTPStatus.OK, self.state.texture("level", name, variant),
                            "image/png", "no-cache")
                 return
             if path.startswith("/api/spawn/"):

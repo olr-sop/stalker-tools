@@ -221,6 +221,9 @@ class GraphParsingTest(unittest.TestCase):
         self.assertTrue(military["placed"])
         self.assertEqual(military["global_rect"], [550.0, 900.0, 685.0, 1054.0])
         self.assertTrue(military["texture"].endswith("military"))
+        darkvalley = maps["levels"]["l04_darkvalley"]
+        if darkvalley["texture_variants"]:
+            self.assertGreater(len(darkvalley["texture_variants"]), 1)
         indoor = [item for item in maps["levels"].values() if not item["placed"]]
         self.assertEqual(len(indoor), 3)
         self.assertEqual(
