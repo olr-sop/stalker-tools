@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>OLR Graph Viewer</title>
+  <title>X-Ray Graph Viewer</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -11,14 +11,14 @@
 
 <aside id="sidebar">
   <header class="brand">
-    <div class="brand-title">OLR Graph Viewer</div>
+    <div class="brand-title">X-Ray Graph Viewer</div>
     <div class="brand-sub" id="meta-line">загрузка…</div>
   </header>
 
   <section class="panel">
     <div class="panel-title">Геймдата</div>
     <input id="gamedata-input" type="text" spellcheck="false"
-           title="Путь к OLR/gamedata или корню воркспейса; после смены данные перечитываются">
+           title="Путь к папке gamedata или корню воркспейса; после смены данные перечитываются">
     <div class="row">
       <button id="gamedata-apply" class="primary"
               title="Проверить путь, перечитать game.graph и текстуры, сохранить settings.json">
@@ -27,7 +27,7 @@
       <span id="gamedata-status" class="small muted"></span>
     </div>
     <div class="hint">
-      Можно указать <code>OLR/gamedata</code> или корень воркспейса.
+      Можно указать папку <code>gamedata</code> или корень воркспейса.
       Путь сохраняется в <code>settings.json</code>.
     </div>
   </section>
@@ -70,7 +70,8 @@
       <li><b>Карта мира</b> — те же уровни, но на глобальной карте игры по
         <code>bound_rect</code> и <code>global_rect</code>. Клик по подписи
         уровня — открыть; колесо — масштаб, drag — панорама. Слои «глобальная
-        карта» и «миникарты» можно отключить, чтобы остались только графы.</li>
+        карта», «миникарты» и «подземные» отключаются отдельно; «миникарты»
+        накладывают подробные текстуры локаций.</li>
       <li><b>Гейм-граф</b> — один уровень: вершины, рёбра, restricted (красные),
         переходы (бирюзовые), one-way (оранжевые), имена граф-поинтов.
         На фоне — миникарта уровня.</li>
@@ -86,7 +87,7 @@
       <li><b>Симуляция</b> — старт/цель по клику или по ID; путь строится по
         гейм-графу. При неудаче показываются restricted-фронт и односторонние
         разрывы (<code>one-way cut</code>).</li>
-      <li><b>Геймдата</b> — путь к <code>OLR/gamedata</code> или корню
+      <li><b>Геймдата</b> — путь к папке <code>gamedata</code> или корню
         воркспейса. «Сменить» перечитывает <code>game.graph</code>,
         конфиги и текстуры; путь сохраняется в <code>settings.json</code>.</li>
       <li><b>Легенда карты</b> — круг: лагерь людей, ромб: логово
@@ -113,8 +114,11 @@
       <label title="Показывать глобальную карту мира под графами на вкладке «Карта мира»">
         <input type="checkbox" id="show-global-map" checked> глобальная карта
       </label>
-      <label title="Показывать миникарты уровней (боковые панели и подложки) на вкладке «Карта мира»">
+      <label title="Показывать более подробные текстуры карт локаций поверх глобальной карты">
         <input type="checkbox" id="show-map-minimaps" checked> миникарты
+      </label>
+      <label title="Показывать подземные/indoor-уровни отдельной колонкой">
+        <input type="checkbox" id="show-underground" checked> подземные
       </label>
     </div>
     <div class="row small">
@@ -215,6 +219,41 @@
     <div id="st-status" class="hint muted">
       Точки ST и респавнеров видны на «Карте мира». Маршрут приближённый:
       от ближайшего граф-поинта стартового ST до ближайшего граф-поинта цели.
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-title">Спавн-объекты</div>
+    <div class="row small">
+      <label title="Показывать объекты из all.spawn / olr.spawn / level.spawn">
+        <input type="checkbox" id="show-spawn-objects"> показывать
+      </label>
+      <span id="spawn-source" class="small muted"></span>
+    </div>
+    <div class="row small">
+      <label><input type="checkbox" id="spawn-stalkers" checked> сталкеры</label>
+      <label><input type="checkbox" id="spawn-monsters" checked> монстры</label>
+      <label><input type="checkbox" id="spawn-items"> предметы</label>
+    </div>
+    <div class="row small">
+      <label><input type="checkbox" id="spawn-zones"> зоны</label>
+      <label><input type="checkbox" id="spawn-restrictors"> рестрикторы</label>
+      <label><input type="checkbox" id="spawn-transitions" checked> переходы</label>
+    </div>
+    <div class="row small">
+      <label><input type="checkbox" id="spawn-props"> декор</label>
+      <label><input type="checkbox" id="spawn-lights"> свет</label>
+      <label><input type="checkbox" id="spawn-vehicles"> техника</label>
+      <label><input type="checkbox" id="spawn-other"> прочее</label>
+    </div>
+    <div class="style-row"><label>размер</label>
+      <input id="spawn-size" type="range" min="0.4" max="3" step="0.1" value="0.9">
+      <span id="spawn-size-value">0.9</span></div>
+    <div id="spawn-status" class="hint muted">загрузка…</div>
+    <div class="hint">
+      Спавн-объекты читаются из <code>olr.spawn</code>, <code>all.spawn</code>
+      или <code>level.spawn</code>. Наведение показывает категорию, секцию,
+      имя, уровень и позицию. Категории включаются независимо.
     </div>
   </section>
 

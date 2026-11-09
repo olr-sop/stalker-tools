@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""OLR graph viewer.
+"""X-Ray graph viewer.
 
 Starts a small local HTTP server and opens the visualizer in a browser.
 No third-party dependencies.
@@ -57,17 +57,17 @@ def _prompt_gamedata(initial: Path) -> Path | None:
         root.withdraw()
         try:
             messagebox.showinfo(
-                "OLR Graph Viewer",
-                "Укажите папку gamedata OLR.\n\n"
+                "X-Ray Graph Viewer",
+                "Укажите папку gamedata.\n\n"
                 "В ней должны быть config/system.ltx и scripts.\n"
-                "Можно выбрать корень воркспейса — программа найдёт OLR/gamedata.",
+                "Можно выбрать корень воркспейса — программа найдёт gamedata.",
                 parent=root,
             )
             current = initial
             while True:
                 selected = filedialog.askdirectory(
                     parent=root,
-                    title="Папка gamedata OLR",
+                    title="Папка gamedata",
                     initialdir=str(current if current.exists() else nearest_workspace(TOOL_DIR)),
                 )
                 if not selected:
@@ -76,9 +76,9 @@ def _prompt_gamedata(initial: Path) -> Path | None:
                 if gamedata is not None:
                     return gamedata
                 messagebox.showerror(
-                    "OLR Graph Viewer",
+                    "X-Ray Graph Viewer",
                     f"В папке нет config/system.ltx и scripts:\n{selected}\n\n"
-                    "Укажите gamedata или корень воркспейса с OLR/gamedata.",
+                    "Укажите gamedata или корень воркспейса с gamedata.",
                     parent=root,
                 )
                 current = Path(selected)
@@ -109,7 +109,7 @@ def _resolve_gamedata(args: argparse.Namespace, settings: dict) -> Path | None:
             return None
         return gamedata
 
-    env_value = os.environ.get("OLR_GAMEDATA")
+    env_value = os.environ.get("GAMEDATA") or os.environ.get("OLR_GAMEDATA")
     if env_value:
         gamedata = _valid_gamedata(env_value)
         if gamedata is not None:
@@ -130,9 +130,9 @@ def _resolve_gamedata(args: argparse.Namespace, settings: dict) -> Path | None:
 
 def main() -> int:
     _reconfigure_stdout()
-    parser = argparse.ArgumentParser(description="OLR game graph / AI map viewer")
+    parser = argparse.ArgumentParser(description="X-Ray game graph / AI map viewer")
     parser.add_argument("--gamedata", default=None,
-                        help="path to OLR/gamedata (also saved to settings.json)")
+                        help="path to gamedata (also saved to settings.json)")
     parser.add_argument("--ask", action="store_true",
                         help="always show the gamedata selection dialog")
     parser.add_argument("--host", default="127.0.0.1")
