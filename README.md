@@ -1,14 +1,16 @@
 # OLR Stalker Tools
 
-Две настольные программы для OLR/X-Ray в одной папке:
+Три программы для OLR/X-Ray в одной папке:
 
 | Программа | Назначение | Запуск |
 |---|---|---|
 | **death_manager lab** | просмотр и редактирование лута `death_manager` (спавн NPC, лут после смерти, симуляция, lint) | `run_death_manager.cmd` |
 | **trade editor** | просмотр и редактирование `trade_*.ltx`, витрина торговли, условия, цены, аудит | `run_trade_editor.cmd` |
+| **graph viewer** | браузерный визуализатор гейм-графа, AI-сетки, карты мира, смарт-террейнов и респавнеров | `run_graph_viewer.cmd` |
 
-Обе программы используют общий пакет `shared/` и общий атлас иконок
-`shared/assets/icons_equipment.png`.
+Первые две программы используют общий пакет `shared/` и общий атлас иконок
+`shared/assets/icons_equipment.png`. Graph viewer работает на стандартной
+библиотеке Python и открывает локальную страницу в браузере.
 
 ## Требования
 
@@ -28,6 +30,7 @@ pip install -r requirements.txt
 ```bat
 run_death_manager.cmd
 run_trade_editor.cmd
+run_graph_viewer.cmd
 ```
 
 Либо напрямую:
@@ -35,6 +38,7 @@ run_trade_editor.cmd
 ```bat
 python death_manager_lab\main.py
 python trade_editor\main.py
+python graph_viewer\main.py
 ```
 
 При первом запуске каждая программа попросит указать папку `gamedata`
@@ -50,6 +54,7 @@ stalker_tools/
 ├── requirements.txt           — зависимости pip
 ├── run_death_manager.cmd      — запуск death_manager lab
 ├── run_trade_editor.cmd       — запуск trade editor
+├── run_graph_viewer.cmd       — запуск graph viewer
 ├── .gitignore
 ├── shared/
 │   ├── paths.py               — поиск воркспейса/gamedata, общие пути
@@ -74,6 +79,9 @@ stalker_tools/
     ├── tests/
     └── settings.json          — создаётся при первом запуске
 ```
+
+Graph viewer лежит в `graph_viewer/` (`main.py`, `server.py`, `core/`,
+`web/`, `tests/`, `docs` — см. `graph_viewer/README.md`).
 
 Папку `stalker_tools` можно копировать целиком. Не разделяйте программы и
 `shared/`: обе программы импортируют общие модули и общий атлас иконок.
@@ -120,6 +128,7 @@ python trade_editor\main.py --check --gamedata D:\Games\OLR\gamedata
 * `death_manager_lab/docs/death_manager_issues.md` — найденные проблемы и мёртвые записи;
 * `trade_editor/docs/README.md` — индекс ресёрча торговли;
 * `trade_editor/docs/05_editor_manual.md` — руководство по trade editor;
+* `graph_viewer/README.md` — graph viewer, слои карты, ST/респавнеры;
 * `shared/README.md` — описание общих модулей.
 
 ## Тесты
@@ -129,6 +138,7 @@ python trade_editor\main.py --check --gamedata D:\Games\OLR\gamedata
 ```bat
 python -m unittest discover -s death_manager_lab\tests -p "test_*.py" -v
 python -m unittest discover -s trade_editor\tests -p "test_*.py" -v
+python -m unittest discover -s graph_viewer\tests -p "test_*.py" -v
 ```
 
 ## Важно

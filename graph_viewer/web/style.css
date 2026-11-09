@@ -168,6 +168,7 @@ details.help code {
 .style-row input[type="range"] { width: 100%; }
 .style-row span { text-align: right; color: #cfe4f7; font-family: Consolas, monospace; }
 .row input[type="range"]#bg-opacity { width: 82px; }
+#st-start, #st-target { width: 100%; margin: 3px 0; }
 .small { font-size: 11px; }
 .muted { color: var(--muted); }
 
@@ -228,6 +229,8 @@ details.help code {
 .dot.transition { background: var(--transition); }
 .dot.start { background: var(--accent-2); }
 .dot.target { background: var(--warn); }
+.dot.st { background: #6fd3ff; box-shadow: 0 0 4px rgba(111, 211, 255, 0.55); }
+.dot.respawn { background: #ffb454; border-radius: 1px; }
 .line { width: 14px; height: 2px; display: inline-block; }
 .line.path { background: #5ee08b; }
 .line.oneway { background: var(--warn); }

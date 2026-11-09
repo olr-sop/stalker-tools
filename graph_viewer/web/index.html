@@ -52,7 +52,8 @@
         между уровнями — переходы стрелками. Клик по заголовку — открыть уровень.</li>
       <li><b>Карта мира</b> — те же уровни, но на глобальной карте игры по
         <code>bound_rect</code> и <code>global_rect</code>. Клик по подписи
-        уровня — открыть; колесо — масштаб, drag — панорама.</li>
+        уровня — открыть; колесо — масштаб, drag — панорама. Слои «глобальная
+        карта» и «миникарты» можно отключить, чтобы остались только графы.</li>
       <li><b>Гейм-граф</b> — один уровень: вершины, рёбра, restricted (красные),
         переходы (бирюзовые), one-way (оранжевые), имена граф-поинтов.
         На фоне — миникарта уровня.</li>
@@ -68,6 +69,10 @@
       <li><b>Симуляция</b> — старт/цель по клику или по ID; путь строится по
         гейм-графу. При неудаче показываются restricted-фронт и односторонние
         разрывы (<code>one-way cut</code>).</li>
+      <li><b>Смарт-террейны</b> — точки лагерей/логов на «Карте мира».
+        Выберите старт и цель, затем «Маршрут ST → ST»: инструмент возьмёт
+        ближайшие граф-поинты и построит путь по гейм-графу. Это модель
+        перехода NPC между смарт-террейнами, а не пошаговая AI-сетка.</li>
       <li><b>Скорость</b> — м/с для анимации; 20…3000, меняется на лету.</li>
     </ul>
   </details>
@@ -80,6 +85,22 @@
       </label>
       <label title="Прозрачность фона-миникарты">прозрачность
         <input id="bg-opacity" type="range" min="0" max="100" step="5" value="55">
+      </label>
+    </div>
+    <div class="row small">
+      <label title="Показывать глобальную карту мира под графами на вкладке «Карта мира»">
+        <input type="checkbox" id="show-global-map" checked> глобальная карта
+      </label>
+      <label title="Показывать миникарты уровней (боковые панели и подложки) на вкладке «Карта мира»">
+        <input type="checkbox" id="show-map-minimaps" checked> миникарты
+      </label>
+    </div>
+    <div class="row small">
+      <label title="Показывать точки смарт-террейнов на карте мира">
+        <input type="checkbox" id="show-smart-terrains" checked> смарт-террейны
+      </label>
+      <label title="Показывать точки респавнеров на карте мира">
+        <input type="checkbox" id="show-respawners"> респавнеры
       </label>
     </div>
     <div class="style-row"><label>рёбра</label>
@@ -155,6 +176,24 @@
   </section>
 
   <section class="panel">
+    <div class="panel-title">Смарт-террейны</div>
+    <div class="kv"><span>старт</span><b id="st-start-label">—</b></div>
+    <select id="st-start" title="Смарт-террейн, из которого NPC начинает путь"></select>
+    <div class="kv"><span>цель</span><b id="st-target-label">—</b></div>
+    <select id="st-target" title="Смарт-террейн, к которому NPC строит путь"></select>
+    <div class="row">
+      <button id="st-route" class="primary" title="Построить путь NPC между выбранными смарт-террейнами по гейм-графу">
+        Маршрут ST → ST
+      </button>
+      <button id="st-clear" title="Сбросить выбранные смарт-террейны">Сброс</button>
+    </div>
+    <div id="st-status" class="hint muted">
+      Точки ST и респавнеров видны на «Карте мира». Маршрут приближённый:
+      от ближайшего граф-поинта стартового ST до ближайшего граф-поинта цели.
+    </div>
+  </section>
+
+  <section class="panel">
     <div class="panel-title">AI-сетка уровня</div>
     <div class="row">
       <button id="ai-load" class="primary">Загрузить AI-сетку</button>
@@ -189,6 +228,8 @@
     <span><i class="dot target"></i>цель</span>
     <span><i class="line path"></i>путь</span>
     <span><i class="line oneway"></i>one-way</span>
+    <span><i class="dot st"></i>смарт-террейн</span>
+    <span><i class="dot respawn"></i>респавнер</span>
   </footer>
 </aside>
 

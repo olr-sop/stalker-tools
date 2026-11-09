@@ -51,6 +51,11 @@ const state = {
   mapView: null,
   mapIndoorCells: new Map(),
   mapLevelLabels: [],
+  smartTerrains: [],
+  smartByName: new Map(),
+  respawners: [],
+  smartRoute: null,
+  hoverSmart: null,
   levelTextures: new Map(),
   levelTextureLoading: new Set(),
   aiAtlas: null,
@@ -81,6 +86,10 @@ const state = {
   drag: null,
   style: {
     showLevelBg: false,
+    showGlobalMap: true,
+    showMapMinimaps: true,
+    showSmartTerrains: true,
+    showRespawners: false,
     bgOpacity: 0.55,
     edgeWidth: 1,
     vertexScale: 1,
@@ -174,6 +183,10 @@ async function fetchBuffer(url) {
 function readStyleControls() {
   const style = state.style;
   style.showLevelBg = $('show-level-bg').checked;
+  style.showGlobalMap = $('show-global-map').checked;
+  style.showMapMinimaps = $('show-map-minimaps').checked;
+  style.showSmartTerrains = $('show-smart-terrains').checked;
+  style.showRespawners = $('show-respawners').checked;
   style.bgOpacity = Number($('bg-opacity').value) / 100;
   style.edgeWidth = Number($('edge-width').value);
   style.vertexScale = Number($('vertex-size').value);
@@ -190,6 +203,10 @@ function readStyleControls() {
 function applyStyleControls() {
   const style = state.style;
   $('show-level-bg').checked = !!style.showLevelBg;
+  $('show-global-map').checked = !!style.showGlobalMap;
+  $('show-map-minimaps').checked = !!style.showMapMinimaps;
+  $('show-smart-terrains').checked = !!style.showSmartTerrains;
+  $('show-respawners').checked = !!style.showRespawners;
   $('bg-opacity').value = String(Math.round(style.bgOpacity * 100));
   $('edge-width').value = String(style.edgeWidth);
   $('vertex-size').value = String(style.vertexScale);
@@ -371,6 +388,12 @@ async function boot() {
     buildIndexes();
     buildLevelSelect();
     await loadPresets();
+    try {
+      await loadSmartTerrains();
+    } catch (error) {
+      console.warn('smart terrains:', error);
+      toast(`Смарт-террейны не загружены: ${error.message}`);
+    }
     loadWorldMap();
     loadAITexture();
     const first = state.levels.find((item) => item.name === 'l09_military') || state.levels[0];
@@ -453,6 +476,152 @@ function updateMetaLine() {
     `${meta.vertex_count} вершин · ${meta.edge_count} рёбер · ` +
     `${meta.levels.length} уровней · one-way ${meta.one_way} · ` +
     meta.graph_sha256.slice(0, 12) + '…';
+}
+
+/* ========================================================================== */
+/*  Smart terrains / respawners                                               */
+/* ========================================================================== */
+
+async function loadSmartTerrains() {
+  const payload = await fetchJson('/api/smart_terrains');
+  state.smartTerrains = payload.smart_terrains || [];
+  state.respawners = payload.respawners || [];
+  state.smartByName = new Map(state.smartTerrains.map((item) => [item.name, item]));
+  state.smartCounts = payload.counts || null;
+  buildSmartTerrainSelects();
+}
+
+function smartTerrainOption(item) {
+  const type = item.type || 'unknown';
+  const capacity = item.capacity == null ? '?' : String(Math.round(item.capacity));
+  return `${item.name} · ${type} · cap ${capacity}`;
+}
+
+function buildSmartTerrainSelects() {
+  const start = $('st-start');
+  const target = $('st-target');
+  if (!start || !target) return;
+  start.innerHTML = '';
+  target.innerHTML = '';
+  const levels = [...state.levels].sort((a, b) => a.id - b.id);
+  for (const level of levels) {
+    const items = state.smartTerrains.filter((item) => item.level === level.id);
+    if (!items.length) continue;
+    const groupStart = document.createElement('optgroup');
+    groupStart.label = level.name;
+    const groupTarget = document.createElement('optgroup');
+    groupTarget.label = level.name;
+    for (const item of items) {
+      for (const group of [groupStart, groupTarget]) {
+        const option = document.createElement('option');
+        option.value = item.name;
+        option.textContent = smartTerrainOption(item);
+        group.appendChild(option);
+      }
+    }
+    start.appendChild(groupStart);
+    target.appendChild(groupTarget);
+  }
+
+  const usable = state.smartTerrains.filter((item) => item.vertex != null);
+  const lagers = usable.filter((item) => item.type === 'general_lager');
+  const defaults = lagers.length >= 2 ? lagers : usable;
+  const first = defaults[0] || null;
+  const second = defaults.find((item) => item !== first) || first;
+  if (first) start.value = first.name;
+  if (second) target.value = second.name;
+  updateSmartLabels();
+}
+
+function updateSmartLabels() {
+  const start = state.smartByName.get($('st-start')?.value);
+  const target = state.smartByName.get($('st-target')?.value);
+  $('st-start-label').textContent = start
+    ? `${start.name} · v${start.vertex} (${fmt(start.distance ?? 0)} м)`
+    : '—';
+  $('st-target-label').textContent = target
+    ? `${target.name} · v${target.vertex} (${fmt(target.distance ?? 0)} м)`
+    : '—';
+}
+
+function setSmartRouteStatus(text, className = 'muted') {
+  const node = $('st-status');
+  if (!node) return;
+  node.className = `hint ${className}`.trim();
+  node.textContent = text;
+}
+
+function buildSmartRoute() {
+  const from = state.smartByName.get($('st-start')?.value);
+  const to = state.smartByName.get($('st-target')?.value);
+  if (!from || !to) {
+    setSmartRouteStatus('Выберите стартовый и целевой смарт-террейн.', 'fail');
+    return;
+  }
+  if (from.vertex == null || to.vertex == null) {
+    setSmartRouteStatus('У выбранного ST нет ближайшего граф-поинта.', 'fail');
+    return;
+  }
+  state.smartRoute = { from: from.name, to: to.name };
+  state.start = from.vertex;
+  state.target = to.vertex;
+  $('start-label').textContent = `v${from.vertex} · ST ${from.name}`;
+  $('target-label').textContent = `v${to.vertex} · ST ${to.name}`;
+  setSmartRouteStatus(
+    `${from.name} [${from.type || '?'}] → ${to.name} [${to.type || '?'}]\n` +
+    `граф-поинты: v${from.vertex} (${fmt(from.distance ?? 0)} м) → ` +
+    `v${to.vertex} (${fmt(to.distance ?? 0)} м)`,
+    'ok',
+  );
+  if (state.view !== 'map') setView('map');
+  runPath();
+}
+
+function clearSmartRoute() {
+  state.smartRoute = null;
+  setSmartRouteStatus(
+    'Точки ST и респавнеров видны на «Карте мира». Маршрут приближённый: ' +
+    'от ближайшего граф-поинта стартового ST до ближайшего граф-поинта цели.',
+    'muted',
+  );
+  clearSimulation();
+}
+
+function smartTerrainScreen(item) {
+  if (!item || state.view !== 'map') return { x: 0, y: 0, visible: false };
+  return vertexScreenPosition({ level: item.level, local: item.pos });
+}
+
+function nearestSmartTerrain(screenXValue, screenYValue, maxDistance = 10) {
+  if (state.view !== 'map' || !state.style.showSmartTerrains) return null;
+  let best = null;
+  let bestDistance = maxDistance;
+  for (const item of state.smartTerrains) {
+    const pos = smartTerrainScreen(item);
+    if (!pos.visible) continue;
+    const distance = Math.hypot(pos.x - screenXValue, pos.y - screenYValue);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = item;
+    }
+  }
+  return best;
+}
+
+function nearestRespawner(screenXValue, screenYValue, maxDistance = 10) {
+  if (state.view !== 'map' || !state.style.showRespawners) return null;
+  let best = null;
+  let bestDistance = maxDistance;
+  for (const item of state.respawners) {
+    const pos = smartTerrainScreen(item);
+    if (!pos.visible) continue;
+    const distance = Math.hypot(pos.x - screenXValue, pos.y - screenYValue);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = item;
+    }
+  }
+  return best;
 }
 
 /* ========================================================================== */
@@ -741,7 +910,7 @@ function drawLevel() {
         ctx.lineTo(x2, y2);
         ctx.stroke();
         if (oneWay && showOneWay && state.transform.scale > 0.35) {
-          drawArrow(x1, y1, x2, y2, 'rgba(255, 180, 84, 0.9)', 4);
+          drawArrow(x1, y1, x2, y2, 'rgba(255, 180, 84, 0.9)', edgeArrowSize(4));
         }
       }
     }
@@ -833,13 +1002,13 @@ function drawWorld() {
     ctx.strokeStyle = oneWay && showOneWay
       ? 'rgba(255, 180, 84, 0.8)'
       : 'rgba(94, 200, 255, 0.38)';
-    ctx.lineWidth = oneWay && showOneWay ? 1.6 : 1;
+    ctx.lineWidth = (oneWay && showOneWay ? 1.6 : 1) * state.style.edgeWidth;
     ctx.beginPath();
     ctx.moveTo(x1, y1);
     ctx.lineTo(x2, y2);
     ctx.stroke();
     if (oneWay) {
-      drawArrow(x1, y1, x2, y2, 'rgba(255, 180, 84, 0.9)', 5);
+      drawArrow(x1, y1, x2, y2, 'rgba(255, 180, 84, 0.9)', edgeArrowSize(5));
     }
     if (link.count > 1) {
       const mx = (x1 + x2) / 2;
@@ -1244,7 +1413,7 @@ function drawAll() {
       ctx.moveTo(a.x, a.y);
       ctx.quadraticCurveTo(control.x, control.y, b.x, b.y);
       ctx.stroke();
-      drawCurveArrow(a, control, b, color, 4);
+      drawCurveArrow(a, control, b, color, edgeArrowSize(4));
     }
   }
 
@@ -1354,14 +1523,14 @@ function drawAllPath(cells) {
       ctx.moveTo(a.x, a.y);
       ctx.quadraticCurveTo(control.x, control.y, b.x, b.y);
       ctx.stroke();
-      drawCurveArrow(a, control, b, 'rgba(105, 227, 154, 0.9)', 4);
+      drawCurveArrow(a, control, b, 'rgba(105, 227, 154, 0.9)', pathArrowSize(4));
     } else {
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
       ctx.stroke();
       if (state.transform.scale > 0.5) {
-        drawArrow(a.x, a.y, b.x, b.y, 'rgba(105, 227, 154, 0.9)', 4);
+        drawArrow(a.x, a.y, b.x, b.y, 'rgba(105, 227, 154, 0.9)', pathArrowSize(4));
       }
     }
   }
@@ -1394,7 +1563,7 @@ function drawMapPath() {
       ctx.moveTo(a.x, a.y);
       ctx.quadraticCurveTo(control.x, control.y, b.x, b.y);
       ctx.stroke();
-      drawCurveArrow(a, control, b, 'rgba(105, 227, 154, 0.9)', 4);
+      drawCurveArrow(a, control, b, 'rgba(105, 227, 154, 0.9)', pathArrowSize(4));
     } else {
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
@@ -1429,6 +1598,94 @@ function drawIndoorCells(cells) {
   }
 }
 
+function drawSmartTerrains() {
+  if (!state.style.showSmartTerrains || !state.smartTerrains.length) return;
+  const view = state.mapView;
+  const zoom = view?.scale || 0;
+  const base = clamp(3 + zoom * 1.2, 3, 6.5);
+  const showLabels = zoom >= 2.2;
+  const routeFrom = state.smartRoute ? state.smartByName.get(state.smartRoute.from) : null;
+  const routeTo = state.smartRoute ? state.smartByName.get(state.smartRoute.to) : null;
+  for (const item of state.smartTerrains) {
+    const pos = smartTerrainScreen(item);
+    if (!pos.visible) continue;
+    const color = smartTerrainColor(item.type);
+    const radius = item.type === 'general_lair' ? base * 0.9 : base;
+    ctx.beginPath();
+    if (item.type === 'general_lair') {
+      ctx.moveTo(pos.x, pos.y - radius);
+      ctx.lineTo(pos.x + radius, pos.y);
+      ctx.lineTo(pos.x, pos.y + radius);
+      ctx.lineTo(pos.x - radius, pos.y);
+      ctx.closePath();
+    } else {
+      ctx.arc(pos.x, pos.y, radius, 0, Math.PI * 2);
+    }
+    ctx.fillStyle = color;
+    ctx.globalAlpha = 0.82;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = 'rgba(7, 12, 18, 0.9)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    if (item === routeFrom || item === routeTo) {
+      ctx.strokeStyle = item === routeFrom ? COLORS.start : COLORS.target;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, radius + 4, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    if (showLabels || state.hoverSmart === item.name || item === routeFrom || item === routeTo) {
+      const text = `${item.name} · ${item.type || '?'}`;
+      ctx.font = `${Math.max(8, state.style.labelSize - 1)}px Segoe UI, Arial`;
+      const width = ctx.measureText(text).width + 6;
+      const labelX = pos.x + radius + 4;
+      const labelY = pos.y - radius - 2;
+      ctx.fillStyle = 'rgba(6, 11, 17, 0.82)';
+      ctx.fillRect(labelX, labelY, width, 12);
+      ctx.fillStyle = color;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText(text, labelX + 3, labelY + 1);
+    }
+  }
+  ctx.textAlign = 'start';
+  ctx.textBaseline = 'alphabetic';
+}
+
+function smartTerrainColor(type) {
+  if (type === 'general_lager') return '#63d8ff';
+  if (type === 'general_lair') return '#ff9d5c';
+  if (type === 'esc_blokpost' || type === 'gar_dolg_blokpost') return '#ffd166';
+  if (type === 'bar_visitors') return '#b5f07a';
+  if (type === 'yantar_zombies') return '#c79bff';
+  return '#d29cff';
+}
+
+function drawRespawners() {
+  if (!state.style.showRespawners || !state.respawners.length) return;
+  const zoom = state.mapView?.scale || 0;
+  const size = clamp(1.8 + zoom * 0.8, 2, 4);
+  for (const item of state.respawners) {
+    const pos = smartTerrainScreen(item);
+    if (!pos.visible) continue;
+    ctx.fillStyle = 'rgba(255, 180, 84, 0.9)';
+    ctx.fillRect(pos.x - size / 2, pos.y - size / 2, size, size);
+    ctx.strokeStyle = 'rgba(6, 11, 17, 0.9)';
+    ctx.lineWidth = 0.8;
+    ctx.strokeRect(pos.x - size / 2, pos.y - size / 2, size, size);
+    if (zoom >= 3.4) {
+      ctx.font = '8px Segoe UI, Arial';
+      ctx.fillStyle = 'rgba(255, 208, 138, 0.85)';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText(item.name, pos.x + size + 2, pos.y - size);
+    }
+  }
+  ctx.textAlign = 'start';
+  ctx.textBaseline = 'alphabetic';
+}
+
 function drawMapLabels(indoorCells) {
   state.mapLevelLabels = [];
   const drawLabel = (level, x, y, width, text) => {
@@ -1453,6 +1710,7 @@ function drawMapLabels(indoorCells) {
     drawLabel(level, rect.x + 2, Math.max(2, rect.y + 1), rect.w - 4, text);
   }
   for (const [levelId, cell] of indoorCells) {
+    if (!state.style.showMapMinimaps) continue;
     const level = state.levelById.get(levelId);
     if (!level) continue;
     const stats = state.levelStats.get(levelId) || {};
@@ -1481,20 +1739,24 @@ function drawMapView() {
   const mapH = y1 - y0;
   ctx.fillStyle = '#05080c';
   ctx.fillRect(x0, y0, mapW, mapH);
-  if (state.worldMapImage) {
-    ctx.globalAlpha = 0.92;
-    ctx.drawImage(state.worldMapImage, x0, y0, mapW, mapH);
-    ctx.globalAlpha = 1;
-  } else {
-    ctx.font = '12px Segoe UI, Arial';
-    ctx.fillStyle = COLORS.muted;
-    ctx.textAlign = 'left';
-    ctx.fillText('Глобальная карта загружается…', x0 + 10, y0 + 20);
+  if (state.style.showGlobalMap) {
+    if (state.worldMapImage) {
+      ctx.globalAlpha = 0.92;
+      ctx.drawImage(state.worldMapImage, x0, y0, mapW, mapH);
+      ctx.globalAlpha = 1;
+    } else {
+      ctx.font = '12px Segoe UI, Arial';
+      ctx.fillStyle = COLORS.muted;
+      ctx.textAlign = 'left';
+      ctx.fillText('Глобальная карта загружается…', x0 + 10, y0 + 20);
+    }
   }
 
   const indoorCells = computeIndoorCells();
   state.mapIndoorCells = indoorCells;
-  drawIndoorCells(indoorCells);
+  if (state.style.showMapMinimaps) {
+    drawIndoorCells(indoorCells);
+  }
 
   const filter = state.filterMasks && state.masks.length > 0;
   const showRestricted = $('show-restricted').checked;
@@ -1544,7 +1806,7 @@ function drawMapView() {
           ctx.moveTo(a.x, a.y);
           ctx.quadraticCurveTo(control.x, control.y, b.x, b.y);
           ctx.stroke();
-          drawCurveArrow(a, control, b, color, 3);
+          drawCurveArrow(a, control, b, color, edgeArrowSize(3));
         } else {
           ctx.strokeStyle = oneWay && showOneWay
             ? 'rgba(255, 180, 84, 0.58)'
@@ -1630,6 +1892,8 @@ function drawMapView() {
     }
   }
 
+  drawSmartTerrains();
+  drawRespawners();
   drawMapLabels(indoorCells);
   drawMarkers();
   ctx.textAlign = 'start';
@@ -1780,6 +2044,14 @@ function drawFailOverlay() {
   }
 }
 
+function edgeArrowSize(base) {
+  return base * clamp(0.6 + 0.45 * state.style.edgeWidth, 0.7, 2.2);
+}
+
+function pathArrowSize(base) {
+  return base * clamp(state.style.pathWidth / 2.4, 0.7, 2.6);
+}
+
 function drawArrow(x1, y1, x2, y2, color, size) {
   const dx = x2 - x1;
   const dy = y2 - y1;
@@ -1801,7 +2073,7 @@ function drawArrow(x1, y1, x2, y2, color, size) {
 }
 
 function drawOverlayInfo() {
-  if (state.view === 'all' || state.view === 'map') return;
+  if (state.view === 'all') return;
   if (!state.meta) return;
   const lines = [];
   if (state.view === 'world') {
@@ -1811,6 +2083,9 @@ function drawOverlayInfo() {
   } else if (state.view === 'map') {
     lines.push('Карта мира');
     lines.push('уровни размещены по global_rect из game_maps_single.ltx');
+    if (state.smartCounts) {
+      lines.push(`ST ${state.smartCounts.smart_terrains} · respawn ${state.smartCounts.respawners}`);
+    }
     lines.push('Клик по подписи уровня — открыть; колесо — масштаб; drag — панорама.');
   } else if (state.view === 'all') {
     lines.push('Все графы');
@@ -2068,7 +2343,7 @@ function drawAIMap() {
         ctx.lineTo(tsx, tsy);
         ctx.stroke();
         if (!reverse) {
-          drawArrow(sx, sy, tsx, tsy, 'rgba(255, 107, 107, 0.95)', 4);
+          drawArrow(sx, sy, tsx, tsy, 'rgba(255, 107, 107, 0.95)', edgeArrowSize(4));
         }
       }
     }
@@ -2093,7 +2368,8 @@ function hasAILink(ai, from, target) {
 
 function drawLevelEdgesOnly() {
   const ids = state.levelVertices.get(state.levelId) || [];
-  ctx.lineWidth = 0.7;
+  const showOneWay = $('show-oneway').checked;
+  ctx.lineWidth = 0.7 * state.style.edgeWidth;
   for (const id of ids) {
     const vertex = state.vertices[id];
     for (const [target] of vertex.edges) {
@@ -2103,10 +2379,17 @@ function drawLevelEdgesOnly() {
       ctx.strokeStyle = oneWay
         ? 'rgba(255, 180, 84, 0.45)'
         : 'rgba(190, 215, 235, 0.18)';
+      const x1 = screenX(vertex.local[0]);
+      const y1 = screenY(vertex.local[2]);
+      const x2 = screenX(other.local[0]);
+      const y2 = screenY(other.local[2]);
       ctx.beginPath();
-      ctx.moveTo(screenX(vertex.local[0]), screenY(vertex.local[2]));
-      ctx.lineTo(screenX(other.local[0]), screenY(other.local[2]));
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
       ctx.stroke();
+      if (oneWay && showOneWay && state.transform.scale > 0.8) {
+        drawArrow(x1, y1, x2, y2, 'rgba(255, 180, 84, 0.7)', edgeArrowSize(3));
+      }
     }
   }
   ctx.lineWidth = 1;
@@ -2294,6 +2577,14 @@ function pathDetails(path) {
   return { levels, restricted, oneWay };
 }
 
+function smartRouteSummary() {
+  if (!state.smartRoute) return '';
+  const from = state.smartByName.get(state.smartRoute.from);
+  const to = state.smartByName.get(state.smartRoute.to);
+  if (!from || !to) return '';
+  return `ST: ${from.name} [${from.type || '?'}] → ${to.name} [${to.type || '?'}]`;
+}
+
 function runPath() {
   if (state.start == null || state.target == null) {
     updateResult('Сначала выберите старт и цель (кнопки «Старт»/«Цель»).', 'fail');
@@ -2320,7 +2611,8 @@ function runPath() {
     `Путь: ${result.path.length} вершин · ${fmt(result.distance)} м\n` +
     `Уровни: ${levelsText}\n` +
     `restricted на пути: ${details.restricted} · one-way рёбер: ${details.oneWay}\n` +
-    `маска: ${state.masks.map((mask) => mask.join(',')).join(' ; ')}`,
+    `маска: ${state.masks.map((mask) => mask.join(',')).join(' ; ')}` +
+    (smartRouteSummary() ? `\n${smartRouteSummary()}` : ''),
     'ok',
   );
   draw();
@@ -2402,6 +2694,10 @@ function analyzeFailure() {
   }
   if (!frontier.length && !oneWayCut.length) {
     lines.push('Фронт пуст: вероятно, цель отрезана топологией графа.');
+  }
+  if (smartRouteSummary()) {
+    lines.push('');
+    lines.push(smartRouteSummary());
   }
   updateResult(lines.join('\n'), 'fail');
 }
@@ -2708,8 +3004,51 @@ function showTooltip(event) {
   const rect = canvas.getBoundingClientRect();
   const x = event.clientX - rect.left;
   const y = event.clientY - rect.top;
-  const vertex = state.view === 'world' ? null : nearestVertex(x, y, 10);
   const tooltip = $('tooltip');
+  const smart = nearestSmartTerrain(x, y, 11);
+  if (smart) {
+    if (state.hoverSmart !== smart.name) {
+      state.hoverSmart = smart.name;
+      draw();
+    }
+    tooltip.textContent = [
+      `ST ${smart.name} · ${smart.type || '?'}`,
+      `${smart.level_name} · capacity ${smart.capacity ?? '?'}` +
+        (smart.communities.length ? ` · ${smart.communities.join(', ')}` : ''),
+      `nearest v${smart.vertex} · ${fmt(smart.distance ?? 0)} м`,
+      smart.respawn ? `respawn: ${smart.respawn}` : '',
+    ].filter(Boolean).join('\n');
+    tooltip.style.left = `${event.clientX}px`;
+    tooltip.style.top = `${event.clientY}px`;
+    tooltip.classList.add('visible');
+    return;
+  }
+  const respawner = nearestRespawner(x, y, 11);
+  if (respawner) {
+    if (state.hoverSmart !== respawner.name) {
+      state.hoverSmart = respawner.name;
+      draw();
+    }
+    const spawnList = respawner.spawns
+      .map((item) => `${item.section} (${fmt(item.prob, 0)}%)`)
+      .join(', ');
+    tooltip.textContent = [
+      `Respawn ${respawner.name}`,
+      `${respawner.level_name} · max ${respawner.max_count ?? '?'} · ` +
+        `+${respawner.max_spawn ?? '?'} / ${respawner.idle_spawn || '?'}`,
+      spawnList ? `sections: ${spawnList}` : '',
+      `nearest v${respawner.vertex} · ${fmt(respawner.distance ?? 0)} м`,
+    ].filter(Boolean).join('\n');
+    tooltip.style.left = `${event.clientX}px`;
+    tooltip.style.top = `${event.clientY}px`;
+    tooltip.classList.add('visible');
+    return;
+  }
+  if (state.hoverSmart) {
+    state.hoverSmart = null;
+    draw();
+  }
+  const vertex = state.view === 'world' ? null : nearestVertex(x, y, 10);
   if (!vertex) {
     tooltip.classList.remove('visible');
     state.hover = null;
@@ -2731,6 +3070,10 @@ function showTooltip(event) {
 
 function hideTooltip() {
   $('tooltip').classList.remove('visible');
+  if (state.hoverSmart) {
+    state.hoverSmart = null;
+    draw();
+  }
 }
 
 canvas.addEventListener('mousedown', (event) => {
@@ -2814,10 +3157,12 @@ window.addEventListener('mouseup', (event) => {
   }
   if (state.pickMode === 'start') {
     state.start = vertex.id;
+    state.smartRoute = null;
     state.pickMode = null;
     $('start-label').textContent = `v${vertex.id}${nameOf(vertex.id) ? ` · ${nameOf(vertex.id)}` : ''}`;
   } else if (state.pickMode === 'target') {
     state.target = vertex.id;
+    state.smartRoute = null;
     state.pickMode = null;
     $('target-label').textContent = `v${vertex.id}${nameOf(vertex.id) ? ` · ${nameOf(vertex.id)}` : ''}`;
   }
@@ -2935,6 +3280,7 @@ $('btn-set-start-id').addEventListener('click', () => {
     return;
   }
   state.start = id;
+  state.smartRoute = null;
   $('start-label').textContent = `v${id}${nameOf(id) ? ` · ${nameOf(id)}` : ''}`;
   toast(`Старт: v${id}`);
 });
@@ -2945,12 +3291,17 @@ $('btn-set-target-id').addEventListener('click', () => {
     return;
   }
   state.target = id;
+  state.smartRoute = null;
   $('target-label').textContent = `v${id}${nameOf(id) ? ` · ${nameOf(id)}` : ''}`;
   toast(`Цель: v${id}`);
 });
 $('btn-run').addEventListener('click', runPath);
 $('btn-reach').addEventListener('click', runReachability);
 $('btn-clear').addEventListener('click', clearSimulation);
+$('st-start').addEventListener('change', updateSmartLabels);
+$('st-target').addEventListener('change', updateSmartLabels);
+$('st-route').addEventListener('click', buildSmartRoute);
+$('st-clear').addEventListener('click', clearSmartRoute);
 $('engine-mode').addEventListener('change', () => {
   state.engineMode = $('engine-mode').checked;
   toast(state.engineMode
@@ -2963,8 +3314,9 @@ $('anim-speed').addEventListener('input', () => {
 });
 $('ai-load').addEventListener('click', loadAIMap);
 
-for (const id of ['show-level-bg', 'bg-opacity', 'edge-width', 'vertex-size',
-  'path-width', 'label-size', 'ai-node-size']) {
+for (const id of ['show-level-bg', 'show-global-map', 'show-map-minimaps',
+  'show-smart-terrains', 'show-respawners', 'bg-opacity', 'edge-width',
+  'vertex-size', 'path-width', 'label-size', 'ai-node-size']) {
   const element = $(id);
   if (!element) continue;
   element.addEventListener('input', () => {
@@ -3007,6 +3359,10 @@ const TOOLTIPS = {
   'btn-run': 'Построить путь по гейм-графу с текущей маской',
   'btn-reach': 'Показать всё, что достижимо из старта с текущей маской',
   'btn-clear': 'Сбросить путь, достижимость и разбор ошибки',
+  'st-start': 'Стартовый смарт-террейн для модели перехода NPC',
+  'st-target': 'Целевой смарт-террейн для модели перехода NPC',
+  'st-route': 'Построить путь от ближайшего граф-поинта стартового ST к ближайшему граф-поинту цели',
+  'st-clear': 'Сбросить выбранный маршрут смарт-террейнов',
   'engine-mode': 'Если старт не проходит по маске, движок отключает фильтрацию (m_start_is_accessible). Выкл. = строгая проверка',
   'btn-animate': 'Анимировать маркер по найденному пути',
   'anim-speed': 'Скорость анимации в м/с (20…3000)',
@@ -3017,6 +3373,10 @@ const TOOLTIPS = {
   'ai-oneway': 'Подсвечивать односторонние линки AI-сетки красным',
   'ai-graph': 'Показывать гейм-граф поверх AI-сетки',
   'show-level-bg': 'Показывать миникарту уровня под графом (можно отключить для лучшей видимости графа)',
+  'show-global-map': 'Показывать глобальную карту мира под графами на вкладке «Карта мира»',
+  'show-map-minimaps': 'Показывать миникарты/боковые панели уровней на вкладке «Карта мира»',
+  'show-smart-terrains': 'Показывать точки смарт-террейнов на карте мира',
+  'show-respawners': 'Показывать точки респавнеров на карте мира',
   'bg-opacity': 'Прозрачность фона-миникарты',
   'edge-width': 'Толщина линий рёбер графа и AI-линков',
   'vertex-size': 'Масштаб точек вершин графа',
