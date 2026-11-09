@@ -604,10 +604,13 @@ async function loadSpawnObjects() {
   const status = $('spawn-status');
   if (status) {
     const counts = state.spawnCounts || {};
-    const parts = Object.entries(counts)
+    const allParts = Object.entries(counts)
       .sort((a, b) => b[1] - a[1])
       .map(([key, value]) => `${spawnCategoryLabel(key)} ${value}`);
-    status.textContent = `${state.spawnObjects.length} объектов (${state.spawnSource}) · ${parts.join(' · ')}`;
+    const parts = allParts.slice(0, 5);
+    status.textContent = `${state.spawnObjects.length} объектов (${state.spawnSource})` +
+      (parts.length ? ` · ${parts.join(' · ')}${allParts.length > parts.length ? ' …' : ''}` : '');
+    status.title = allParts.join(' · ');
   }
 }
 
