@@ -13,39 +13,61 @@ python tools\stalker_tools\graph_viewer\main.py
 
 или двойной клик по `tools\stalker_tools\run_graph_viewer.cmd`.
 
-При первом запуске инструмент спрашивает папку gamedata (можно выбрать
-`gamedata` или корень воркспейса) и сохраняет выбор в
-`tools\stalker_tools\graph_viewer\settings.json`. При следующих запусках
-используется сохранённый путь; если он пропал/не подходит, вопрос задаётся
-снова. Принудительно сменить gamedata:
+При первом запуске инструмент спрашивает **папку игры** (где лежит
+`fsgame.ltx`) или `gamedata` (можно выбрать корень воркспейса) и сохраняет
+выбор в `tools\stalker_tools\graph_viewer\settings.json`. При следующих
+запусках используется сохранённый путь; если он пропал/не подходит, вопрос
+задаётся снова. Принудительно сменить путь:
 
 ```bat
 python tools\stalker_tools\graph_viewer\main.py --ask
 ```
 
-Геймдата ищется автоматически от папки инструмента (`gamedata`).
-Если не нашлась:
+Геймдата ищется автоматически от папки инструмента, а `fsgame.ltx` —
+в выбранной папке и на 1–3 уровня выше (плюс типовые `OLR/`, `bin/`,
+`bin/Win32/Release/`). Если `fsgame.ltx` нет, используются стандартные
+`gamedata/config`, `gamedata/levels`, `gamedata/spawns`. Если ничего не
+нашлось:
 
 ```bat
-python tools\stalker_tools\graph_viewer\main.py --gamedata D:\Games\STALKER\gamedata
+python tools\stalker_tools\graph_viewer\main.py --gamedata D:\Games\STALKER
 ```
+
+Можно указать и `D:\Games\STALKER\gamedata`.
 
 Открывается браузер на `http://127.0.0.1:8765/`. Остановка — `Ctrl+C`.
 Инструмент стартует в режиме **«Общая карта»** без выбранного уровня.
 Параметры: `--host`, `--port`, `--no-browser`.
 
-### Смена геймдаты в окне
+### Смена игры в окне
 
-В панели **«Геймдата»** можно изменить путь без перезапуска:
+В панели **«Игра / геймдата»** можно изменить путь без перезапуска:
 
-- вставить папку `gamedata` или корень воркспейса;
+- вставить папку игры с `fsgame.ltx`, папку `gamedata` или корень
+  воркспейса;
 - нажать **«Сменить»**;
 - сервер проверит путь, перечитает `game.graph`, конфиги, ST/респавнеров,
   спавн-объекты и текстуры, сохранит путь в `settings.json`, после чего
   страница перезагрузится.
 
-Если путь неверный, показывается ошибка, а текущая геймдата остаётся
-активной.
+Если путь неверный, показывается ошибка, а текущая игра остаётся активной.
+
+### Как определяются пути
+
+Если найден `fsgame.ltx`, виртуальные корни читаются из него и
+разрешаются рекурсивно относительно `$fs_root$`:
+
+- `$game_data$` — папка `gamedata`;
+- `$game_config$` — конфиги;
+- `$game_levels$` — уровни;
+- `$game_spawn$` — глобальные спавны;
+- `$game_textures$` — текстуры;
+- `$game_scripts$` — скрипты.
+
+Если конкретного корня в `fsgame.ltx` нет, берутся стандартные папки
+`gamedata/config` (или `configs`), `gamedata/levels`, `gamedata/spawns`,
+`gamedata/textures`. Это позволяет работать как с оригинальными играми и
+модами, так и с нестандартными раскладками.
 
 ## Что внутри
 
@@ -266,17 +288,21 @@ python tools\stalker_tools\graph_viewer\main.py --gamedata D:\Games\STALKER\game
 
 ## Источники данных
 
-- `gamedata/game.graph` — вершины, рёбра, типы локаций, переходы;
-- `gamedata/levels/<level>/level.ai` — AI-сетка;
-- `gamedata/levels/<level>/level.gct` — cross table (регион вершины);
-- `gamedata/levels/<level>/level.spawn` — имена граф-поинтов, смарт-террейны
+Пути ниже задаются через `fsgame.ltx` (`$game_data$`, `$game_config$`,
+`$game_levels$`, `$game_spawn$`, `$game_textures$`) с fallback на
+стандартную раскладку:
+
+- `game.graph` — вершины, рёбра, типы локаций, переходы;
+- `levels/<level>/level.ai` — AI-сетка;
+- `levels/<level>/level.gct` — cross table (регион вершины);
+- `levels/<level>/level.spawn` — имена граф-поинтов, смарт-террейны
   и респавнеры (если нет глобального спавна);
-- `gamedata/spawns/all.spawn` или `gamedata/spawns/olr.spawn` — глобальный
-  спавн: все объекты, включая предметы, сталкеров, монстров, зоны и технику;
-- `gamedata/config/creatures/*.ltx` — пресеты масок;
-- `gamedata/config/scripts/smart/**` — параметры ST (`type`, `capacity`,
+- `spawns/all.spawn` или `spawns/olr.spawn` — глобальный спавн: все
+  объекты, включая предметы, сталкеров, монстров, зоны и технику;
+- `config/creatures/*.ltx` — пресеты масок;
+- `config/scripts/smart/**` — параметры ST (`type`, `capacity`,
   `communities`, `stay`, `respawn`);
-- `gamedata/config/scripts/levels/**` и `config/scripts/respawn/**` —
+- `config/scripts/levels/**` и `config/scripts/respawn/**` —
   конфиги респавнеров.
 
 ### Архитектура для других модов

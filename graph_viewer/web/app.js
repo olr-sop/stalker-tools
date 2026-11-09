@@ -548,7 +548,8 @@ async function boot() {
   try {
     showLoading('Загрузка game.graph…');
     state.meta = await fetchJson('/api/meta');
-    $('gamedata-input').value = state.meta.gamedata || '';
+    $('gamedata-input').value = state.meta.game_root || state.meta.gamedata || '';
+    $('gamedata-status').textContent = state.meta.fsgame ? 'fsgame.ltx' : 'стандартные пути';
     state.graph = await fetchJson('/api/game_graph');
     state.maps = await fetchJson('/api/maps');
     buildIndexes();
@@ -589,7 +590,7 @@ async function applyGamedata() {
   const value = input.value.trim();
   if (!value) {
     status.textContent = 'Укажите путь';
-    toast('Укажите путь к gamedata');
+    toast('Укажите папку игры или gamedata');
     return;
   }
   status.textContent = 'проверка…';
@@ -612,7 +613,7 @@ async function applyGamedata() {
     setTimeout(() => window.location.reload(), 250);
   } catch (error) {
     status.textContent = 'ошибка';
-    toast(`Геймдата не загружена: ${error.message}`);
+    toast(`Игра не загружена: ${error.message}`);
     $('gamedata-apply').disabled = false;
   }
 }
@@ -4528,8 +4529,8 @@ const TOOLTIPS = {
   'spawn-size': 'Размер маркеров спавн-объектов',
   'spawn-select': 'Выбор файла глобального спавна из gamedata/spawns',
   'spawn-refresh': 'Перечитать список файлов спавна',
-  'gamedata-input': 'Путь к OLR/gamedata или корню воркспейса',
-  'gamedata-apply': 'Перечитать game.graph, конфиги и текстуры из выбранной gamedata',
+  'gamedata-input': 'Путь к папке игры с fsgame.ltx или к gamedata',
+  'gamedata-apply': 'Перечитать game.graph, конфиги и текстуры по fsgame.ltx или стандартным путям',
   'reset-style': 'Сбросить размеры и фон к значениям по умолчанию',
 };
 

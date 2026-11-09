@@ -23,7 +23,6 @@ for path in (TOOL_DIR, TOOLS_DIR):
 from core.paths import GamePaths  # noqa: E402
 from server import build_server  # noqa: E402
 from shared.settings import (  # noqa: E402
-    coerce_gamedata,
     load_settings,
     nearest_workspace,
     save_settings,
@@ -39,13 +38,22 @@ def _reconfigure_stdout() -> None:
         pass
 
 
+def _valid_game_paths(value: str | Path) -> Path | None:
+    """Accept a game root (fsgame.ltx), gamedata or workspace root."""
+    try:
+        paths = GamePaths.from_value(value)
+    except ValueError:
+        return None
+    return paths.game_root or paths.gamedata
+
+
 def _valid_gamedata(value: str | Path) -> Path | None:
-    """Accept gamedata itself, a workspace root, or a parent of gamedata."""
-    return coerce_gamedata(value)
+    """Return the selected game root (preferred) or gamedata path."""
+    return _valid_game_paths(value)
 
 
 def _prompt_gamedata(initial: Path) -> Path | None:
-    """Show a folder picker, re-asking until a valid gamedata is selected."""
+    """Show a folder picker, re-asking until a valid game/gamedata is selected."""
     try:
         import tkinter as tk
         from tkinter import filedialog, messagebox
@@ -58,27 +66,28 @@ def _prompt_gamedata(initial: Path) -> Path | None:
         try:
             messagebox.showinfo(
                 "X-Ray Graph Viewer",
-                "Укажите папку gamedata.\n\n"
-                "В ней должны быть config/system.ltx и scripts.\n"
-                "Можно выбрать корень воркспейса — программа найдёт gamedata.",
+                "Укажите папку игры (где лежит fsgame.ltx) или папку gamedata.\n\n"
+                "fsgame.ltx ищется в выбранной папке и на 1-3 уровня выше.\n"
+                "Если его нет, используются стандартные gamedata/config,\n"
+                "gamedata/levels и gamedata/spawns.",
                 parent=root,
             )
             current = initial
             while True:
                 selected = filedialog.askdirectory(
                     parent=root,
-                    title="Папка gamedata",
+                    title="Папка игры или gamedata",
                     initialdir=str(current if current.exists() else nearest_workspace(TOOL_DIR)),
                 )
                 if not selected:
                     return None
-                gamedata = _valid_gamedata(selected)
-                if gamedata is not None:
-                    return gamedata
+                game_path = _valid_game_paths(selected)
+                if game_path is not None:
+                    return game_path
                 messagebox.showerror(
                     "X-Ray Graph Viewer",
-                    f"В папке нет config/system.ltx и scripts:\n{selected}\n\n"
-                    "Укажите gamedata или корень воркспейса с gamedata.",
+                    f"Не найдены fsgame.ltx или gamedata:\n{selected}\n\n"
+                    "Укажите папку игры с fsgame.ltx, gamedata или корень воркспейса.",
                     parent=root,
                 )
                 current = Path(selected)
@@ -86,26 +95,26 @@ def _prompt_gamedata(initial: Path) -> Path | None:
             root.destroy()
 
     # Headless fallback.
-    print("Укажите папку gamedata (config/system.ltx + scripts).")
+    print("Укажите папку игры (fsgame.ltx) или gamedata.")
     current = initial
     while True:
         try:
-            value = input(f"gamedata [{current}]: ").strip()
+            value = input(f"game/gamedata [{current}]: ").strip()
         except EOFError:
             return None
         if not value:
             value = str(current)
-        gamedata = _valid_gamedata(value)
-        if gamedata is not None:
-            return gamedata
-        print("Не найдены config/system.ltx и scripts. Попробуйте ещё раз.")
+        game_path = _valid_game_paths(value)
+        if game_path is not None:
+            return game_path
+        print("Не найдены fsgame.ltx или gamedata. Попробуйте ещё раз.")
 
 
 def _resolve_gamedata(args: argparse.Namespace, settings: dict) -> Path | None:
     if args.gamedata:
         gamedata = _valid_gamedata(args.gamedata)
         if gamedata is None:
-            print(f"error: not a gamedata folder: {args.gamedata}", file=sys.stderr)
+            print(f"error: not a game folder or gamedata: {args.gamedata}", file=sys.stderr)
             return None
         return gamedata
 
@@ -119,7 +128,7 @@ def _resolve_gamedata(args: argparse.Namespace, settings: dict) -> Path | None:
     if saved_value and not args.ask:
         gamedata = _valid_gamedata(saved_value)
         if gamedata is not None:
-            print("gamedata из settings.json: %s" % gamedata)
+            print("путь из settings.json: %s" % gamedata)
             print("(чтобы выбрать другую — запустите с --ask)")
             return gamedata
         print("Сохранённая gamedata не найдена или не подходит — выберите заново.", file=sys.stderr)
@@ -132,9 +141,10 @@ def main() -> int:
     _reconfigure_stdout()
     parser = argparse.ArgumentParser(description="X-Ray game graph / AI map viewer")
     parser.add_argument("--gamedata", default=None,
-                        help="path to gamedata (also saved to settings.json)")
+                        help="path to game root (fsgame.ltx) or gamedata "
+                             "(also saved to settings.json)")
     parser.add_argument("--ask", action="store_true",
-                        help="always show the gamedata selection dialog")
+                        help="always show the game/gamedata selection dialog")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-browser", action="store_true")
@@ -147,12 +157,12 @@ def main() -> int:
         return 2
 
     try:
-        paths = GamePaths.from_gamedata(gamedata)
+        paths = GamePaths.from_value(gamedata)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
-    settings["gamedata"] = str(gamedata)
+    settings["gamedata"] = str(paths.game_root or paths.gamedata)
     if not save_settings(SETTINGS_PATH, settings):
         print(f"warning: could not save {SETTINGS_PATH}", file=sys.stderr)
     else:
@@ -161,6 +171,10 @@ def main() -> int:
     server = build_server(paths, args.host, args.port)
     url = f"http://{args.host}:{args.port}/"
     print(f"gamedata: {paths.gamedata}")
+    if paths.game_root:
+        print(f"game root: {paths.game_root}")
+    if paths.fsgame:
+        print(f"fsgame: {paths.fsgame}")
     print(f"game.graph: {paths.game_graph}")
     print(f"viewer: {url}")
     print("Ctrl+C to stop.")

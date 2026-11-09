@@ -46,6 +46,11 @@ python graph_viewer\main.py
 воркспейса — программа сама найдёт `OLR\gamedata`. Путь сохраняется в
 `settings.json` рядом с `main.py` соответствующей программы.
 
+`graph_viewer` дополнительно принимает папку игры с `fsgame.ltx`: пути
+`$game_data$`, `$game_config$`, `$game_levels$`, `$game_spawn$` и
+`$game_textures$` разрешаются из этого файла, а при их отсутствии —
+по стандартной раскладке `gamedata/config`, `gamedata/levels` и т.д.
+
 ## Структура
 
 ```

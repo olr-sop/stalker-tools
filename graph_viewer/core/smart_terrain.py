@@ -183,29 +183,38 @@ def parse_ltx_sections(text: str) -> dict[str, dict[str, str]]:
     return sections
 
 
-def resolve_scripts_include(gamedata: Path, include: str) -> Path | None:
+def resolve_scripts_include(gamedata: Path, include: str,
+                            config_dir: Path | None = None) -> Path | None:
     """Resolve ``scripts\\...`` custom-data includes against ``config``."""
     if not include:
         return None
     relative = include.replace("\\", "/").strip()
     if not relative.lower().startswith("scripts/"):
         return None
-    candidate = (gamedata / "config" / relative).resolve()
-    config_root = (gamedata / "config").resolve()
+    config_root = (config_dir or (gamedata / "config")).resolve()
+    candidate = (config_root / relative).resolve()
     if config_root not in candidate.parents and candidate != config_root:
         return None
     return candidate
 
 
 def read_config_sections(gamedata: Path, include: str,
-                         inline: str = "") -> tuple[dict[str, dict[str, str]], str]:
+                         inline: str = "",
+                         config_dir: Path | None = None) -> tuple[dict[str, dict[str, str]], str]:
     """Read config sections from an include and then overlay inline spawn data."""
     sections: dict[str, dict[str, str]] = {}
-    source = resolve_scripts_include(gamedata, include)
+    config_root = (config_dir or (gamedata / "config")).resolve()
+    source = resolve_scripts_include(gamedata, include, config_root)
     source_name = ""
     if source is not None and source.is_file():
         sections.update(parse_ltx_sections(source.read_text(encoding="cp1251", errors="replace")))
-        source_name = str(source.relative_to(gamedata)).replace("\\", "/")
+        try:
+            source_name = str(source.relative_to(gamedata)).replace("\\", "/")
+        except ValueError:
+            try:
+                source_name = "config/" + str(source.relative_to(config_root)).replace("\\", "/")
+            except ValueError:
+                source_name = source.name
     if inline:
         # Inline custom data may contain a #include line plus [section] data.
         inline_body = "\n".join(

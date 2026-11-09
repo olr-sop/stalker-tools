@@ -96,6 +96,45 @@ class GraphParsingTest(unittest.TestCase):
         self.assertEqual(sections["respawn"]["max_count"], "10")
         self.assertIn("sim_respawn_soldier_regular", sections["respawn"]["respawn_section"])
 
+    def test_fsgame_paths(self):
+        if self.paths.fsgame is None:
+            self.skipTest("fsgame.ltx not found")
+        self.assertTrue((self.paths.config_dir / "system.ltx").is_file())
+        game = GamePaths.from_value(self.paths.game_root or self.paths.gamedata)
+        self.assertEqual(game.gamedata, self.paths.gamedata)
+        self.assertEqual(game.config_dir, self.paths.config_dir)
+        self.assertEqual(game.levels_dir, self.paths.levels_dir)
+        self.assertEqual(game.spawns_dir, self.paths.spawns_dir)
+
+    def test_fsgame_custom_roots(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            gamedata = root / "gamedata"
+            gamedata.mkdir()
+            (gamedata / "scripts").mkdir()
+            (gamedata / "levels").mkdir()
+            (gamedata / "my_spawns").mkdir()
+            (gamedata / "textures").mkdir()
+            (gamedata / "my_spawns" / "all.spawn").write_bytes(b"")
+            config = root / "myconfig"
+            config.mkdir()
+            (config / "system.ltx").write_text("[root]\n", encoding="cp1251")
+            (root / "fsgame.ltx").write_text(
+                "$game_data$ = false|true|$fs_root$|gamedata\\\n"
+                "$game_config$ = true|false|$fs_root$|myconfig\\\n"
+                "$game_levels$ = true|false|$game_data$|levels\\\n"
+                "$game_spawn$ = true|false|$game_data$|my_spawns\\\n"
+                "$game_textures$ = true|false|$game_data$|textures\\\n",
+                encoding="cp1251",
+            )
+            paths = GamePaths.from_value(root)
+            self.assertEqual(paths.game_root, root.resolve())
+            self.assertEqual(paths.gamedata, gamedata.resolve())
+            self.assertEqual(paths.config_dir, config.resolve())
+            self.assertEqual(paths.levels_dir, (gamedata / "levels").resolve())
+            self.assertEqual(paths.spawns_dir, (gamedata / "my_spawns").resolve())
+            self.assertEqual(paths.spawn_file, (gamedata / "my_spawns" / "all.spawn").resolve())
+
     def test_all_smart_terrains(self):
         from server import ViewerState  # local import: server builds the graph too
 

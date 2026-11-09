@@ -90,8 +90,8 @@ class ViewerState:
 
     # ------------------------------------------------------------------ gamedata
     def switch_gamedata(self, value: str) -> dict:
-        """Validate and load another gamedata without restarting the server."""
-        paths = GamePaths.from_gamedata(value)
+        """Validate and load a game root or gamedata without restarting."""
+        paths = GamePaths.from_value(value)
         graph = load_game_graph(paths)
         with self._lock:
             self.paths = paths
@@ -110,6 +110,8 @@ class ViewerState:
             self._textures.clear()
         return {
             "gamedata": str(paths.gamedata),
+            "game_root": str(paths.game_root) if paths.game_root else str(paths.gamedata),
+            "fsgame": str(paths.fsgame) if paths.fsgame else None,
             "meta": self.meta(),
         }
 
@@ -180,6 +182,8 @@ class ViewerState:
             })
         self._meta = {
             "gamedata": str(self.paths.gamedata),
+            "game_root": str(self.paths.game_root) if self.paths.game_root else str(self.paths.gamedata),
+            "fsgame": str(self.paths.fsgame) if self.paths.fsgame else None,
             "game_graph": str(self.graph.source),
             "game_graph_embedded": not self.paths.game_graph.is_file(),
             "graph_version": self.graph.version,
@@ -247,8 +251,9 @@ class ViewerState:
     def config_text(self, relative: str) -> dict:
         """Read a config file referenced by spawn custom data.
 
-        ``cfg = scripts\\...`` is resolved relative to ``gamedata/config``;
-        absolute paths and ``..`` escapes are rejected.
+        ``cfg = scripts\\...`` is resolved relative to the configured
+        ``$game_config$`` folder (fallback ``gamedata/config``); absolute
+        paths and ``..`` escapes are rejected.
         """
         root = self.paths.config_dir.resolve()
         cleaned = (relative or "").strip().replace("\\", "/").lstrip("/")
@@ -263,7 +268,7 @@ class ViewerState:
             raise ValueError("path is required")
         target = (root / cleaned).resolve()
         if not target.is_relative_to(root):
-            raise ValueError("config path escapes gamedata/config")
+            raise ValueError("config path escapes the config directory")
         if not target.is_file():
             raise FileNotFoundError(f"config file not found: {cleaned}")
         data = target.read_bytes()
@@ -351,7 +356,8 @@ class ViewerState:
         custom = raw.get("custom", "")
         include = raw.get("include") or self._custom_include(custom)
         inline = raw.get("inline") or custom
-        return read_config_sections(self.paths.gamedata, include, inline)
+        return read_config_sections(
+            self.paths.gamedata, include, inline, self.paths.config_dir)
 
     def _make_smart_terrain(self, raw: dict) -> dict:
         sections, source = self._config_for_raw(raw)
@@ -869,7 +875,12 @@ class ViewerHandler(BaseHTTPRequestHandler):
                 self._json(self.state.config_text(relative))
                 return
             if path == "/api/gamedata":
-                self._json({"gamedata": str(self.state.paths.gamedata)})
+                paths = self.state.paths
+                self._json({
+                    "gamedata": str(paths.gamedata),
+                    "game_root": str(paths.game_root) if paths.game_root else str(paths.gamedata),
+                    "fsgame": str(paths.fsgame) if paths.fsgame else None,
+                })
                 return
             if path == "/api/smart_terrains":
                 self._json(self.state.smart_terrains())
@@ -933,7 +944,7 @@ class ViewerHandler(BaseHTTPRequestHandler):
                 raise ValueError("path is required")
             result = self.state.switch_gamedata(value.strip())
             settings = load_settings(SETTINGS_PATH)
-            settings["gamedata"] = result["gamedata"]
+            settings["gamedata"] = result.get("game_root") or result["gamedata"]
             result["saved"] = save_settings(SETTINGS_PATH, settings)
             self._json(result)
         except (ValueError, FileNotFoundError) as exc:

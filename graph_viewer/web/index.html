@@ -16,9 +16,9 @@
   </header>
 
   <section class="panel">
-    <div class="panel-title">Геймдата</div>
+    <div class="panel-title">Игра / геймдата</div>
     <input id="gamedata-input" type="text" spellcheck="false"
-           title="Путь к папке gamedata или корню воркспейса; после смены данные перечитываются">
+           title="Путь к папке игры с fsgame.ltx или к gamedata; после смены данные перечитываются">
     <div class="row">
       <button id="gamedata-apply" class="primary"
               title="Проверить путь, перечитать game.graph и текстуры, сохранить settings.json">
@@ -27,8 +27,12 @@
       <span id="gamedata-status" class="small muted"></span>
     </div>
     <div class="hint">
-      Можно указать папку <code>gamedata</code> или корень воркспейса.
-      Путь сохраняется в <code>settings.json</code>.
+      Можно указать папку игры с <code>fsgame.ltx</code>, папку
+      <code>gamedata</code> или корень воркспейса. Виртуальные пути
+      <code>$game_data$</code>, <code>$game_config$</code>,
+      <code>$game_levels$</code>, <code>$game_spawn$</code> и
+      <code>$game_textures$</code> берутся из <code>fsgame.ltx</code>.
+      Если файла нет, используются стандартные папки.
     </div>
   </section>
 
