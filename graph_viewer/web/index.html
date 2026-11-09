@@ -16,6 +16,23 @@
   </header>
 
   <section class="panel">
+    <div class="panel-title">Геймдата</div>
+    <input id="gamedata-input" type="text" spellcheck="false"
+           title="Путь к OLR/gamedata или корню воркспейса; после смены данные перечитываются">
+    <div class="row">
+      <button id="gamedata-apply" class="primary"
+              title="Проверить путь, перечитать game.graph и текстуры, сохранить settings.json">
+        Сменить
+      </button>
+      <span id="gamedata-status" class="small muted"></span>
+    </div>
+    <div class="hint">
+      Можно указать <code>OLR/gamedata</code> или корень воркспейса.
+      Путь сохраняется в <code>settings.json</code>.
+    </div>
+  </section>
+
+  <section class="panel">
     <div class="panel-title">Вид</div>    <div class="tab-grid">
       <button id="view-all" class="tab" title="Сетка всех уровней: внутри ячейки — гейм-граф уровня, между уровнями — переходы стрелками">Все графы</button>
       <button id="view-map" class="tab" title="Все уровни на глобальной карте игры: global_rect/bound_rect из game_maps_single.ltx">Карта мира</button>
@@ -69,6 +86,11 @@
       <li><b>Симуляция</b> — старт/цель по клику или по ID; путь строится по
         гейм-графу. При неудаче показываются restricted-фронт и односторонние
         разрывы (<code>one-way cut</code>).</li>
+      <li><b>Геймдата</b> — путь к <code>OLR/gamedata</code> или корню
+        воркспейса. «Сменить» перечитывает <code>game.graph</code>,
+        конфиги и текстуры; путь сохраняется в <code>settings.json</code>.</li>
+      <li><b>Легенда карты</b> — круг: лагерь людей, ромб: логово
+        монстров, квадрат: респавнер; особые ST — другими цветами.</li>
       <li><b>Смарт-террейны</b> — точки лагерей/логов на «Карте мира».
         Выберите старт и цель, затем «Маршрут ST → ST»: инструмент возьмёт
         ближайшие граф-поинты и построит путь по гейм-графу. Это модель
@@ -118,6 +140,9 @@
     <div class="style-row"><label>стрелки AI</label>
       <input id="ai-node-size" type="range" min="0.3" max="1.5" step="0.05" value="0.65">
       <span id="ai-node-size-value">0.65</span></div>
+    <div class="style-row"><label>респавнеры</label>
+      <input id="respawn-size" type="range" min="0.5" max="4" step="0.1" value="2">
+      <span id="respawn-size-value">2.0</span></div>
     <div class="row">
       <button id="reset-style" title="Вернуть размеры и фоны к значениям по умолчанию">Сбросить вид</button>
     </div>

@@ -96,6 +96,7 @@ const state = {
     pathWidth: 2.4,
     labelSize: 10,
     aiNodeScale: 0.65,
+    respawnScale: 2.0,
   },
 };
 
@@ -193,11 +194,13 @@ function readStyleControls() {
   style.pathWidth = Number($('path-width').value);
   style.labelSize = Number($('label-size').value);
   style.aiNodeScale = Number($('ai-node-size').value);
+  style.respawnScale = Number($('respawn-size').value);
   $('edge-width-value').textContent = style.edgeWidth.toFixed(1);
   $('vertex-size-value').textContent = style.vertexScale.toFixed(1);
   $('path-width-value').textContent = style.pathWidth.toFixed(1);
   $('label-size-value').textContent = String(style.labelSize);
   $('ai-node-size-value').textContent = style.aiNodeScale.toFixed(2);
+  $('respawn-size-value').textContent = style.respawnScale.toFixed(1);
 }
 
 function applyStyleControls() {
@@ -213,6 +216,7 @@ function applyStyleControls() {
   $('path-width').value = String(style.pathWidth);
   $('label-size').value = String(style.labelSize);
   $('ai-node-size').value = String(style.aiNodeScale);
+  $('respawn-size').value = String(style.respawnScale);
 }
 
 function loadStyle() {
@@ -383,6 +387,7 @@ async function boot() {
   try {
     showLoading('Загрузка game.graph…');
     state.meta = await fetchJson('/api/meta');
+    $('gamedata-input').value = state.meta.gamedata || '';
     state.graph = await fetchJson('/api/game_graph');
     state.maps = await fetchJson('/api/maps');
     buildIndexes();
@@ -411,6 +416,40 @@ async function boot() {
     hideLoading();
     toast(`Ошибка загрузки: ${error.message}`);
     $('meta-line').textContent = String(error.message || error);
+  }
+}
+
+async function applyGamedata() {
+  const input = $('gamedata-input');
+  const status = $('gamedata-status');
+  const value = input.value.trim();
+  if (!value) {
+    status.textContent = 'Укажите путь';
+    toast('Укажите путь к gamedata');
+    return;
+  }
+  status.textContent = 'проверка…';
+  $('gamedata-apply').disabled = true;
+  try {
+    const response = await fetch('/api/gamedata', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: value }),
+    });
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch (error) {
+      payload = { error: String(error) };
+    }
+    if (!response.ok) throw new Error(payload.error || `${response.status}`);
+    status.textContent = payload.saved ? 'загружено' : 'загружено (settings не сохранён)';
+    showLoading('Переключение геймдаты…');
+    setTimeout(() => window.location.reload(), 250);
+  } catch (error) {
+    status.textContent = 'ошибка';
+    toast(`Геймдата не загружена: ${error.message}`);
+    $('gamedata-apply').disabled = false;
   }
 }
 
@@ -1665,21 +1704,35 @@ function smartTerrainColor(type) {
 function drawRespawners() {
   if (!state.style.showRespawners || !state.respawners.length) return;
   const zoom = state.mapView?.scale || 0;
-  const size = clamp(1.8 + zoom * 0.8, 2, 4);
+  const size = clamp(3.5 + zoom * 1.2, 3.5, 10) * state.style.respawnScale;
   for (const item of state.respawners) {
     const pos = smartTerrainScreen(item);
     if (!pos.visible) continue;
-    ctx.fillStyle = 'rgba(255, 180, 84, 0.9)';
+    ctx.fillStyle = 'rgba(255, 180, 84, 0.92)';
     ctx.fillRect(pos.x - size / 2, pos.y - size / 2, size, size);
-    ctx.strokeStyle = 'rgba(6, 11, 17, 0.9)';
-    ctx.lineWidth = 0.8;
+    ctx.strokeStyle = 'rgba(6, 11, 17, 0.95)';
+    ctx.lineWidth = Math.max(1, size * 0.15);
     ctx.strokeRect(pos.x - size / 2, pos.y - size / 2, size, size);
-    if (zoom >= 3.4) {
-      ctx.font = '8px Segoe UI, Arial';
-      ctx.fillStyle = 'rgba(255, 208, 138, 0.85)';
+    ctx.beginPath();
+    ctx.moveTo(pos.x - size * 0.24, pos.y);
+    ctx.lineTo(pos.x + size * 0.24, pos.y);
+    ctx.moveTo(pos.x, pos.y - size * 0.24);
+    ctx.lineTo(pos.x, pos.y + size * 0.24);
+    ctx.strokeStyle = 'rgba(70, 38, 8, 0.85)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    if (zoom >= 2.4 || state.hoverSmart === item.name) {
+      const text = `респавнер ${item.name}`;
+      ctx.font = `${Math.max(8, state.style.labelSize - 1)}px Segoe UI, Arial`;
+      const width = ctx.measureText(text).width + 6;
+      const labelX = pos.x + size / 2 + 3;
+      const labelY = pos.y - size / 2 - 2;
+      ctx.fillStyle = 'rgba(6, 11, 17, 0.85)';
+      ctx.fillRect(labelX, labelY, width, 12);
+      ctx.fillStyle = '#ffd08a';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
-      ctx.fillText(item.name, pos.x + size + 2, pos.y - size);
+      ctx.fillText(text, labelX + 3, labelY + 1);
     }
   }
   ctx.textAlign = 'start';
@@ -2084,7 +2137,7 @@ function drawOverlayInfo() {
     lines.push('Карта мира');
     lines.push('уровни размещены по global_rect из game_maps_single.ltx');
     if (state.smartCounts) {
-      lines.push(`ST ${state.smartCounts.smart_terrains} · respawn ${state.smartCounts.respawners}`);
+      lines.push(`смарт-террейны ${state.smartCounts.smart_terrains} · респавнеры ${state.smartCounts.respawners}`);
     }
     lines.push('Клик по подписи уровня — открыть; колесо — масштаб; drag — панорама.');
   } else if (state.view === 'all') {
@@ -2109,6 +2162,67 @@ function drawOverlayInfo() {
   for (const line of lines) {
     ctx.fillText(line, state.width - 14, y);
     y += 15;
+  }
+  if (state.view === 'map') {
+    drawMapLegend(y + 8);
+  }
+  ctx.textAlign = 'start';
+  ctx.textBaseline = 'alphabetic';
+}
+
+function drawMapLegend(startY) {
+  const items = [
+    { kind: 'circle', color: '#63d8ff', label: 'лагерь людей' },
+    { kind: 'diamond', color: '#ff9d5c', label: 'логово монстров' },
+    { kind: 'square', color: '#ffb454', label: 'респавнер' },
+  ];
+  ctx.font = '11px Segoe UI, Arial';
+  const title = 'ЛЕГЕНДА КАРТЫ';
+  const titleWidth = ctx.measureText(title).width;
+  const itemWidth = Math.max(...items.map((item) => ctx.measureText(item.label).width));
+  const width = Math.max(titleWidth, itemWidth) + 42;
+  const left = Math.max(8, state.width - 14 - width);
+  const top = startY;
+  const height = 20 + items.length * 16 + 6;
+  ctx.fillStyle = 'rgba(8, 13, 19, 0.84)';
+  ctx.strokeStyle = 'rgba(53, 80, 106, 0.85)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.rect(left, top, width, height);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = COLORS.muted;
+  ctx.fillText(title, left + 10, top + 10);
+  let y = top + 30;
+  for (const item of items) {
+    const markerX = left + 15;
+    ctx.beginPath();
+    if (item.kind === 'diamond') {
+      const radius = 4.5;
+      ctx.moveTo(markerX, y - radius);
+      ctx.lineTo(markerX + radius, y);
+      ctx.lineTo(markerX, y + radius);
+      ctx.lineTo(markerX - radius, y);
+      ctx.closePath();
+    } else if (item.kind === 'square') {
+      const size = 6;
+      ctx.rect(markerX - size / 2, y - size / 2, size, size);
+    } else {
+      ctx.arc(markerX, y, 4, 0, Math.PI * 2);
+    }
+    ctx.fillStyle = item.color;
+    ctx.globalAlpha = 0.9;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = 'rgba(6, 11, 17, 0.9)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = item.color;
+    ctx.fillText(item.label, left + 26, y + 0.5);
+    y += 16;
   }
   ctx.textAlign = 'start';
   ctx.textBaseline = 'alphabetic';
@@ -2999,55 +3113,139 @@ function updateInspector(vertex) {
   node.innerHTML = lines.join('<br>');
 }
 
+function smartTerrainTypeLabel(type) {
+  if (type === 'general_lager') return 'лагерь людей';
+  if (type === 'general_lair') return 'логово монстров';
+  if (type === 'esc_blokpost' || type === 'gar_dolg_blokpost') return 'блокпост';
+  if (type === 'bar_visitors') return 'посетители Бара';
+  if (type === 'yantar_zombies') return 'янтарные зомби';
+  return 'особый смарт-террейн';
+}
+
+function respawnIdleLabel(item) {
+  const seconds = item.idle_seconds;
+  if (seconds) {
+    const days = seconds / 86400;
+    return `${item.idle_spawn} (${fmt(days, 0)} дн.)`;
+  }
+  return item.idle_spawn || 'не задана';
+}
+
+function nearestMapLabel(screenXValue, screenYValue) {
+  if (state.view !== 'map') return null;
+  for (const label of state.mapLevelLabels) {
+    if (screenXValue >= label.x && screenXValue <= label.x + label.w
+      && screenYValue >= label.y && screenYValue <= label.y + label.h) {
+      return state.levelById.get(label.levelId) || null;
+    }
+  }
+  return null;
+}
+
 function showTooltip(event) {
   if (state.drag) return;
   const rect = canvas.getBoundingClientRect();
   const x = event.clientX - rect.left;
   const y = event.clientY - rect.top;
   const tooltip = $('tooltip');
-  const smart = nearestSmartTerrain(x, y, 11);
-  if (smart) {
-    if (state.hoverSmart !== smart.name) {
-      state.hoverSmart = smart.name;
-      draw();
-    }
+
+  const mapLabel = nearestMapLabel(x, y);
+  if (mapLabel) {
+    const stats = state.levelStats.get(mapLabel.id) || {};
     tooltip.textContent = [
-      `ST ${smart.name} · ${smart.type || '?'}`,
-      `${smart.level_name} · capacity ${smart.capacity ?? '?'}` +
-        (smart.communities.length ? ` · ${smart.communities.join(', ')}` : ''),
-      `nearest v${smart.vertex} · ${fmt(smart.distance ?? 0)} м`,
-      smart.respawn ? `respawn: ${smart.respawn}` : '',
-    ].filter(Boolean).join('\n');
+      'УРОВЕНЬ НА КАРТЕ МИРА',
+      `Название: ${mapLabel.name}`,
+      `Вершин гейм-графа: ${stats.vertices ?? '?'}`,
+      `Рёбер: ${stats.edges ?? '?'}`,
+      'Клик по подписи — открыть подробную карту уровня.',
+    ].join('\n');
     tooltip.style.left = `${event.clientX}px`;
     tooltip.style.top = `${event.clientY}px`;
     tooltip.classList.add('visible');
     return;
   }
+
   const respawner = nearestRespawner(x, y, 11);
   if (respawner) {
     if (state.hoverSmart !== respawner.name) {
       state.hoverSmart = respawner.name;
       draw();
     }
-    const spawnList = respawner.spawns
-      .map((item) => `${item.section} (${fmt(item.prob, 0)}%)`)
-      .join(', ');
+    const spawnList = respawner.spawns.length
+      ? respawner.spawns
+        .map((item) => `${item.section} — ${fmt(item.prob, 0)}%`)
+        .join(', ')
+      : 'не указаны';
     tooltip.textContent = [
-      `Respawn ${respawner.name}`,
-      `${respawner.level_name} · max ${respawner.max_count ?? '?'} · ` +
-        `+${respawner.max_spawn ?? '?'} / ${respawner.idle_spawn || '?'}`,
-      spawnList ? `sections: ${spawnList}` : '',
-      `nearest v${respawner.vertex} · ${fmt(respawner.distance ?? 0)} м`,
+      'РЕСПАВНЕР',
+      `Имя: ${respawner.name}`,
+      `Уровень: ${respawner.level_name}`,
+      `Спавнит: ${spawnList}`,
+      `Максимум живых: ${respawner.max_count == null ? '?' : fmt(respawner.max_count, 0)}`,
+      `За один тик: ${respawner.max_spawn == null ? '?' : fmt(respawner.max_spawn, 0)}`,
+      `Пауза: ${respawnIdleLabel(respawner)}`,
+      respawner.conditions ? `Условие: ${respawner.conditions}` : '',
+      respawner.config ? `Конфиг: ${respawner.config}` : '',
+      `Ближайшая вершина гейм-графа: v${respawner.vertex} (${fmt(respawner.distance ?? 0)} м)`,
+      `Позиция: x=${fmt(respawner.pos[0])}, z=${fmt(respawner.pos[2])}`,
     ].filter(Boolean).join('\n');
     tooltip.style.left = `${event.clientX}px`;
     tooltip.style.top = `${event.clientY}px`;
     tooltip.classList.add('visible');
     return;
   }
+
+  const smart = nearestSmartTerrain(x, y, 11);
+  if (smart) {
+    if (state.hoverSmart !== smart.name) {
+      state.hoverSmart = smart.name;
+      draw();
+    }
+    const communities = smart.communities.length
+      ? smart.communities.join(', ')
+      : 'не ограничены';
+    tooltip.textContent = [
+      'СМАРТ-ТЕРРЕЙН',
+      `Имя: ${smart.name}`,
+      `Тип: ${smartTerrainTypeLabel(smart.type)} (${smart.type || 'не указан'})`,
+      `Уровень: ${smart.level_name}`,
+      `Вместимость: ${smart.capacity == null ? '?' : fmt(smart.capacity, 0)} мест`,
+      `Сообщества: ${communities}`,
+      `Пребывание: ${smart.stay || 'по умолчанию'}`,
+      smart.respawn ? `Связанный респавнер: ${smart.respawn}` : '',
+      smart.config ? `Конфиг: ${smart.config}` : '',
+      `Ближайшая вершина гейм-графа: v${smart.vertex} (${fmt(smart.distance ?? 0)} м)`,
+      `Позиция: x=${fmt(smart.pos[0])}, z=${fmt(smart.pos[2])}`,
+    ].filter(Boolean).join('\n');
+    tooltip.style.left = `${event.clientX}px`;
+    tooltip.style.top = `${event.clientY}px`;
+    tooltip.classList.add('visible');
+    return;
+  }
+
   if (state.hoverSmart) {
     state.hoverSmart = null;
     draw();
   }
+
+  if (state.view === 'world') {
+    const level = nearestLevel(x, y, 22);
+    if (level) {
+      const stats = state.levelStats.get(level.id) || {};
+      tooltip.textContent = [
+        'УРОВЕНЬ (КАРТА УРОВНЕЙ)',
+        `Название: ${level.name}`,
+        `Вершин гейм-графа: ${stats.vertices ?? '?'}`,
+        `Рёбер: ${stats.edges ?? '?'}`,
+        'Клик — открыть подробную карту уровня.',
+      ].join('\n');
+      tooltip.style.left = `${event.clientX}px`;
+      tooltip.style.top = `${event.clientY}px`;
+      tooltip.classList.add('visible');
+      return;
+    }
+  }
+
   const vertex = state.view === 'world' ? null : nearestVertex(x, y, 10);
   if (!vertex) {
     tooltip.classList.remove('visible');
@@ -3056,11 +3254,19 @@ function showTooltip(event) {
   }
   state.hover = vertex.id;
   const name = nameOf(vertex.id);
+  const oneWayOut = vertex.edges.filter(
+    ([target]) => !state.edgeSet.has(`${target},${vertex.id}`)).length;
+  const matched = maskMatch(vertex, state.masks);
   const lines = [
-    `v${vertex.id}${name ? ` · ${name}` : ''}`,
-    `${state.levelById.get(vertex.level)?.name || vertex.level} · [${vertex.types.join(',')}]`,
-    `(${fmt(vertex.local[0])}, ${fmt(vertex.local[1])}, ${fmt(vertex.local[2])})`,
-    `out ${vertex.edges.length} · one-way ${vertex.edges.filter(([target]) => !state.edgeSet.has(`${target},${vertex.id}`)).length}`,
+    'ВЕРШИНА ГЕЙМ-ГРАФА',
+    `ID: v${vertex.id}`,
+    `Имя граф-поинта: ${name || 'не найдено'}`,
+    `Уровень: ${state.levelById.get(vertex.level)?.name || vertex.level}`,
+    `Тип локаций: [${vertex.types.join(', ')}]`,
+    `Координаты: x=${fmt(vertex.local[0])}, y=${fmt(vertex.local[1])}, z=${fmt(vertex.local[2])}`,
+    `Исходящих рёбер: ${vertex.edges.length}`,
+    `Односторонних исходящих: ${oneWayOut}`,
+    `Маска: ${matched ? 'проходит' : 'не проходит'}`,
   ];
   tooltip.textContent = lines.join('\n');
   tooltip.style.left = `${event.clientX}px`;
@@ -3200,8 +3406,11 @@ canvas.addEventListener('mouseleave', hideTooltip);
 /*  UI wiring                                                                 */
 /* ========================================================================== */
 
-$('view-all').addEventListener('click', () => setView('all'));
-$('view-map').addEventListener('click', () => setView('map'));
+$('gamedata-apply').addEventListener('click', applyGamedata);
+$('gamedata-input').addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') applyGamedata();
+});
+$('view-all').addEventListener('click', () => setView('all'));$('view-map').addEventListener('click', () => setView('map'));
 $('view-level').addEventListener('click', () => setView('level'));
 $('view-world').addEventListener('click', () => setView('world'));
 $('view-ai').addEventListener('click', () => {
@@ -3316,7 +3525,7 @@ $('ai-load').addEventListener('click', loadAIMap);
 
 for (const id of ['show-level-bg', 'show-global-map', 'show-map-minimaps',
   'show-smart-terrains', 'show-respawners', 'bg-opacity', 'edge-width',
-  'vertex-size', 'path-width', 'label-size', 'ai-node-size']) {
+  'vertex-size', 'path-width', 'label-size', 'ai-node-size', 'respawn-size']) {
   const element = $(id);
   if (!element) continue;
   element.addEventListener('input', () => {
@@ -3383,6 +3592,9 @@ const TOOLTIPS = {
   'path-width': 'Толщина линии найденного пути',
   'label-size': 'Размер шрифта подписей граф-поинтов',
   'ai-node-size': 'Размер стрелок-нод AI-сетки',
+  'respawn-size': 'Размер квадратов-респавнеров на карте мира',
+  'gamedata-input': 'Путь к OLR/gamedata или корню воркспейса',
+  'gamedata-apply': 'Перечитать game.graph, конфиги и текстуры из выбранной gamedata',
   'reset-style': 'Сбросить размеры и фон к значениям по умолчанию',
 };
 
