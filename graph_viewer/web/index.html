@@ -155,11 +155,13 @@
         <div class="hint">
           «Регионы» — <code>tGraphIndex</code> из <code>level.gct</code>:
           для каждой AI-ноды это индекс ближайшего graph point из
-          <code>game.graph</code>. Один цвет = один graph point, это не
-          ресурсные блоки. По этой привязке игра переводит локальную AI-сетку
-          в game graph: ALife-реестр, online/offline, смарт-террейны и
-          межлевельные маршруты. Границы рваные, потому что берётся ближайший
-          graph point, а не разметка локации.
+          <code>game.graph</code>. Точки на экране — level vertex, а цвет
+          региона — game vertex; <code>level.gct</code> связывает их.
+          Один цвет = один graph point, это не ресурсные блоки. По этой
+          привязке игра переводит локальную AI-сетку в game graph:
+          ALife-реестр, online/offline, смарт-террейны и межлевельные
+          маршруты. Границы рваные, потому что берётся ближайший graph point,
+          а не разметка локации.
         </div>
         <div class="hint">
           «Все линки» — локальные связи AI-нод. «one-way» — асимметричные
