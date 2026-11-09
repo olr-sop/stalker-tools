@@ -90,6 +90,11 @@ def _custom_text(payload: bytes, start: int) -> str:
     return chunk[begin:end].decode("cp1251", "replace").strip()
 
 
+def object_custom_text(item: dict) -> str:
+    """Public helper for a record produced by :func:`iter_spawn_objects`."""
+    return _custom_text(item.get("payload", b""), int(item.get("custom_start", 0)))
+
+
 def _bbox_filter(x: float, z: float, bbox, margin: float) -> bool:
     if bbox is None:
         return True

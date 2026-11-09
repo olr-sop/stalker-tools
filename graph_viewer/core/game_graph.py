@@ -195,7 +195,11 @@ class GameGraph:
 
 def read_game_graph(path: str | Path) -> GameGraph:
     path = Path(path)
-    data = path.read_bytes()
+    return read_game_graph_bytes(path.read_bytes(), path)
+
+
+def read_game_graph_bytes(data: bytes, source: str | Path = "<memory>") -> GameGraph:
+    """Parse a game.graph payload (also used when it is embedded in all.spawn)."""
     reader = Reader(data)
 
     version = reader.u8()
@@ -267,7 +271,7 @@ def read_game_graph(path: str | Path) -> GameGraph:
         raise ValueError(f"edge count mismatch: header={edge_count}, actual={actual_edges}")
 
     digest = hashlib.sha256(data).hexdigest().upper()
-    return GameGraph(version, levels, vertices, path, len(data), digest)
+    return GameGraph(version, levels, vertices, Path(source), len(data), digest)
 
 
 # --------------------------------------------------------------------------- level.ai

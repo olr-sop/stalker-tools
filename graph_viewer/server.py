@@ -17,10 +17,11 @@ from typing import Any
 from urllib.parse import unquote, urlparse
 
 from core.dds import dds_to_png, dds_to_png_auto
-from core.all_spawn import read_all_spawn
+from core.all_spawn import read_all_spawn, read_all_spawn_chunk
 from core.game_graph import (
     GameGraph,
     read_game_graph,
+    read_game_graph_bytes,
     read_level_ai_header,
     read_level_gct_header,
     read_spawn_graph_points,
@@ -31,6 +32,7 @@ from core.presets import read_terrain_presets
 from core.smart_terrain import (
     first_section,
     iter_spawn_objects,
+    object_custom_text,
     parse_number,
     parse_respawn_sections,
     read_config_sections,
@@ -41,6 +43,19 @@ from core.texture_cache import TextureCache, sha256_file
 from shared.settings import load_settings, save_settings
 
 SETTINGS_PATH = TOOL_DIR / "settings.json"
+
+
+def load_game_graph(paths: GamePaths) -> GameGraph:
+    """Load game.graph, or its embedded copy from all.spawn chunk 4."""
+    if paths.game_graph.is_file():
+        return read_game_graph(paths.game_graph)
+    spawn = paths.spawn_file
+    if spawn is not None:
+        embedded = read_all_spawn_chunk(spawn, 4)
+        if embedded:
+            return read_game_graph_bytes(embedded, spawn)
+    raise FileNotFoundError(
+        "game.graph not found and all.spawn has no embedded game graph")
 
 
 @dataclass
@@ -57,7 +72,9 @@ class LevelInfo:
 class ViewerState:
     def __init__(self, paths: GamePaths, cache_dir: str | Path | None = None):
         self.paths = paths
-        self.graph: GameGraph = read_game_graph(paths.game_graph)
+        default_spawn = paths.spawn_file
+        self.active_spawn_name = default_spawn.name if default_spawn is not None else None
+        self.graph: GameGraph = load_game_graph(paths)
         self._graph_json: dict | None = None
         self._meta: dict | None = None
         self._presets: list[dict] | None = None
@@ -66,6 +83,7 @@ class ViewerState:
         self._maps: dict | None = None
         self._smart_terrains: dict | None = None
         self._spawn_objects: dict | None = None
+        self._section_paths: dict[str, str] | None = None
         self._textures: dict[tuple[str, str | None], tuple[str, bytes]] = {}
         self._texture_cache = TextureCache(cache_dir or (TOOL_DIR / "cache" / "textures"))
         self._lock = threading.Lock()
@@ -74,10 +92,12 @@ class ViewerState:
     def switch_gamedata(self, value: str) -> dict:
         """Validate and load another gamedata without restarting the server."""
         paths = GamePaths.from_gamedata(value)
-        graph = read_game_graph(paths.game_graph)
+        graph = load_game_graph(paths)
         with self._lock:
             self.paths = paths
             self.graph = graph
+            default_spawn = paths.spawn_file
+            self.active_spawn_name = default_spawn.name if default_spawn is not None else None
             self._graph_json = None
             self._meta = None
             self._presets = None
@@ -86,6 +106,7 @@ class ViewerState:
             self._maps = None
             self._smart_terrains = None
             self._spawn_objects = None
+            self._section_paths = None
             self._textures.clear()
         return {
             "gamedata": str(paths.gamedata),
@@ -159,7 +180,8 @@ class ViewerState:
             })
         self._meta = {
             "gamedata": str(self.paths.gamedata),
-            "game_graph": str(self.paths.game_graph),
+            "game_graph": str(self.graph.source),
+            "game_graph_embedded": not self.paths.game_graph.is_file(),
             "graph_version": self.graph.version,
             "graph_size": self.graph.size,
             "graph_sha256": self.graph.sha256,
@@ -202,9 +224,37 @@ class ViewerState:
                 best = vertex
         return best, best_distance ** 0.5 if best is not None else None
 
+    def spawns(self) -> dict:
+        files = self.paths.spawn_files
+        active = self._active_spawn_file()
+        return {
+            "active": active.name if active is not None else None,
+            "spawns": [
+                {"name": path.name, "size": path.stat().st_size}
+                for path in sorted(files, key=lambda item: item.name.lower())
+            ],
+        }
+
+    def select_spawn(self, name: str) -> dict:
+        files = {path.name: path for path in self.paths.spawn_files}
+        if name not in files:
+            raise ValueError(f"spawn not found: {name}")
+        self.active_spawn_name = name
+        self._smart_terrains = None
+        self._spawn_objects = None
+        return self.spawns()
+
+    def _active_spawn_file(self) -> Path | None:
+        files = self.paths.spawn_files
+        if self.active_spawn_name:
+            for path in files:
+                if path.name == self.active_spawn_name:
+                    return path
+        return self.paths.spawn_file
+
     def _spawn_records(self) -> list[dict]:
         """Return section/name/position records from all.spawn or level.spawn."""
-        spawn_file = self.paths.spawn_file
+        spawn_file = self._active_spawn_file()
         if spawn_file is not None:
             records = []
             for item in read_all_spawn(spawn_file, len(self.graph.vertices)):
@@ -225,6 +275,10 @@ class ViewerState:
                     "level_name": level.name,
                     "custom": item.custom,
                     "source": spawn_file.name,
+                    "spawn_flags": item.spawn_flags,
+                    "state_flags": item.state_flags,
+                    "story_id": item.story_id,
+                    "spawn_story_id": item.spawn_story_id,
                 })
             return records
 
@@ -243,7 +297,7 @@ class ViewerState:
                     "pos": item["pos"],
                     "level": level.id,
                     "level_name": level.name,
-                    "custom": "",
+                    "custom": object_custom_text(item),
                     "source": spawn.name,
                 })
         return records
@@ -326,8 +380,96 @@ class ViewerState:
             "include": raw.get("include") or self._custom_include(raw.get("custom", "")),
         }
 
+    def _load_section_paths(self) -> dict[str, str]:
+        """Build section -> $spawn path from config LTX files.
+
+        This is intentionally independent of any one mod: configs declare
+        their own sections, and the path prefix (``outfit``, ``weapons``,
+        ``monsters``, ``zones``, ...) is used for classification instead of
+        guessing from the object name.
+        """
+        if self._section_paths is not None:
+            return self._section_paths
+        paths: dict[str, str] = {}
+        parents: dict[str, str] = {}
+        section_re = re.compile(r"^\[([^\]]+)\](?::([^\]]+))?\s*$")
+        try:
+            files = self.paths.config_dir.rglob("*.ltx")
+            for ltx in files:
+                try:
+                    text = ltx.read_bytes().decode("cp1251", "replace")
+                except OSError:
+                    continue
+                current = None
+                for raw_line in text.splitlines():
+                    line = raw_line.split(";", 1)[0].strip()
+                    if not line:
+                        continue
+                    match = section_re.match(line)
+                    if match:
+                        current = match.group(1).strip().lower()
+                        parent = (match.group(2) or "").strip().lower()
+                        if parent:
+                            parents[current] = parent
+                        continue
+                    if current is None or "=" not in line:
+                        continue
+                    key, value = line.split("=", 1)
+                    if key.strip().lower() != "$spawn":
+                        continue
+                    value = value.strip().strip('"').replace("\\", "/")
+                    if value:
+                        paths[current] = value
+        except OSError:
+            pass
+
+        def resolve(section: str, seen: set[str]) -> str | None:
+            if section in paths:
+                return paths[section]
+            if section in seen:
+                return None
+            seen.add(section)
+            parent = parents.get(section)
+            return resolve(parent, seen) if parent else None
+
+        resolved: dict[str, str] = {}
+        for section in set(paths) | set(parents):
+            path = resolve(section, set())
+            if path:
+                resolved[section] = path
+        self._section_paths = resolved
+        return resolved
+
     @staticmethod
-    def _classify_spawn(section: str) -> str:
+    def _category_from_path(path: str) -> str:
+        path = (path or "").lower().replace("\\", "/")
+        parts = [part for part in path.split("/") if part]
+        first = parts[0] if parts else ""
+        if "ammo" in parts:
+            return "ammo"
+        if first in ("outfit", "outfits"):
+            return "outfit"
+        if first in ("weapon", "weapons"):
+            return "weapon"
+        if first in ("monster", "monsters", "creatures"):
+            return "monster"
+        if first in ("stalker", "stalkers", "respawn"):
+            return "stalker"
+        if first in ("zone", "zones", "anomaly", "anomalies"):
+            return "zone"
+        if first in ("physics", "physic", "props"):
+            return "prop"
+        if first == "lights":
+            return "light"
+        if first in ("vehicle", "vehicles"):
+            return "vehicle"
+        if first in ("artefact", "artefacts", "artifact", "artifacts"):
+            return "artifact"
+        if first in ("items", "item", "misc", "quest"):
+            return "item"
+        return "other"
+
+    def _classify_spawn(self, section: str) -> str:
         section = (section or "").lower()
         if section == "graph_point":
             return "graph_point"
@@ -339,6 +481,14 @@ class ViewerState:
             return "transition"
         if section == "space_restrictor":
             return "restrictor"
+
+        path = self._load_section_paths().get(section)
+        if path:
+            category = self._category_from_path(path)
+            if category != "other":
+                return category
+
+        # Fallbacks for sections that have no $spawn in the scanned configs.
         if section.startswith("lights_"):
             return "light"
         if section.startswith("veh_"):
@@ -366,10 +516,17 @@ class ViewerState:
                 or section.startswith("korpus")
                 or section.startswith("crow")):
             return "monster"
+        if "outfit" in section:
+            return "outfit"
+        if section.startswith("wpn_"):
+            return "weapon"
+        if section.startswith("ammo_"):
+            return "ammo"
+        if section.startswith("af_"):
+            return "artifact"
         if section.startswith("zone_") or section.startswith("anomaly"):
             return "zone"
-        if section.startswith(("wpn_", "ammo_", "grenade_", "af_", "item_",
-                               "outfit_", "quest_", "document")):
+        if section.startswith(("grenade_", "item_", "quest_", "document")):
             return "item"
         if section in ("medkit", "bandage", "bread", "vodka", "conserva",
                        "kolbasa", "water", "antirad", "energy_drink"):
@@ -400,8 +557,13 @@ class ViewerState:
                 "level_name": raw["level_name"],
                 "pos": raw["pos"],
                 "category": category,
+                "custom": raw.get("custom", ""),
+                "spawn_flags": raw.get("spawn_flags"),
+                "state_flags": raw.get("state_flags"),
+                "story_id": raw.get("story_id"),
+                "spawn_story_id": raw.get("spawn_story_id"),
             })
-        source = self.paths.spawn_file
+        source = self._active_spawn_file()
         payload = {
             "source": str(source) if source is not None else "level.spawn",
             "source_name": source.name if source is not None else "level.spawn",
@@ -420,7 +582,7 @@ class ViewerState:
         st_items: list[dict] = []
         respawner_items: list[dict] = []
 
-        if self.paths.spawn_file is not None:
+        if self._active_spawn_file() is not None:
             for raw in self._spawn_records():
                 if raw["section"] == "smart_terrain":
                     st_items.append(self._make_smart_terrain(raw))
@@ -658,6 +820,9 @@ class ViewerHandler(BaseHTTPRequestHandler):
             if path == "/api/maps":
                 self._json(self.state.maps())
                 return
+            if path == "/api/spawns":
+                self._json(self.state.spawns())
+                return
             if path == "/api/gamedata":
                 self._json({"gamedata": str(self.state.paths.gamedata)})
                 return
@@ -704,13 +869,20 @@ class ViewerHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
         path = unquote(parsed.path)
-        if path != "/api/gamedata":
+        if path not in ("/api/gamedata", "/api/spawns"):
             self._error(HTTPStatus.NOT_FOUND, "not found")
             return
         try:
             length = int(self.headers.get("Content-Length") or 0)
             raw = self.rfile.read(length) if length > 0 else b"{}"
             payload = json.loads(raw.decode("utf-8") or "{}")
+            if path == "/api/spawns":
+                name = payload.get("name") if isinstance(payload, dict) else None
+                if not isinstance(name, str) or not name.strip():
+                    raise ValueError("name is required")
+                result = self.state.select_spawn(name.strip())
+                self._json(result)
+                return
             value = payload.get("path") if isinstance(payload, dict) else None
             if not isinstance(value, str) or not value.strip():
                 raise ValueError("path is required")

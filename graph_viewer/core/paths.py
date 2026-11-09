@@ -92,26 +92,34 @@ class GamePaths:
         return self.texture_file("ed/ed_ai_arrows_01")
 
     @property
+    def spawn_files(self) -> list[Path]:
+        """Return every global spawn file available in gamedata."""
+        result: list[Path] = []
+        seen: set[Path] = set()
+        for directory in (self.gamedata / "spawns", self.gamedata):
+            if not directory.is_dir():
+                continue
+            for path in sorted(directory.glob("*.spawn")):
+                resolved = path.resolve()
+                if resolved in seen or not path.is_file():
+                    continue
+                seen.add(resolved)
+                result.append(path)
+        return result
+
+    @property
     def spawn_file(self) -> Path | None:
-        """Return the global spawn (``all.spawn``/``olr.spawn``) if present."""
-        candidates = [
-            self.gamedata / "spawns" / "all.spawn",
-            self.gamedata / "spawns" / "olr.spawn",
-            self.gamedata / "all.spawn",
-        ]
-        for candidate in candidates:
-            if candidate.is_file():
+        """Return the preferred global spawn (all.spawn/olr.spawn/largest)."""
+        files = self.spawn_files
+        if not files:
+            return None
+        preferred = [self.gamedata / "spawns" / "all.spawn",
+                     self.gamedata / "spawns" / "olr.spawn",
+                     self.gamedata / "all.spawn"]
+        for candidate in preferred:
+            if candidate in files:
                 return candidate
-        spawns_dir = self.gamedata / "spawns"
-        if spawns_dir.is_dir():
-            files = sorted(
-                (path for path in spawns_dir.glob("*.spawn") if path.is_file()),
-                key=lambda path: path.stat().st_size,
-                reverse=True,
-            )
-            if files:
-                return files[0]
-        return None
+        return max(files, key=lambda path: path.stat().st_size)
 
     def level_dir(self, level_name: str) -> Path:
         return self.levels_dir / level_name

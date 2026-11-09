@@ -30,6 +30,10 @@ class AllSpawnObject:
     custom: str
     version: int | None
     packet_size: int
+    spawn_flags: int
+    state_flags: int
+    story_id: int
+    spawn_story_id: int
 
 
 def _chunks(data: bytes, start: int, end: int) -> Iterator[tuple[int, int, int]]:
@@ -51,21 +55,25 @@ def _cstring(data: bytes, pos: int, end: int) -> tuple[str, int]:
     return data[pos:zero].decode("cp1251", "replace"), zero + 1
 
 
-def _base_state(state: bytes, start: int = 0) -> tuple[int, str]:
-    """Read CSE_ALifeObject graph id + custom data from a STATE block."""
+def _base_state(state: bytes, start: int = 0) -> tuple[int, str, int, int, int]:
+    """Read CSE_ALifeObject graph id, custom data and flags from STATE."""
     pos = start
     if pos + 2 > len(state):
-        return 0xFFFF, ""
+        return 0xFFFF, "", 0, 0xFFFFFFFF, 0xFFFFFFFF
     graph_id = struct.unpack_from("<H", state, pos)[0]
     pos += 2
     if pos + 4 + 4 + 4 + 4 > len(state):
-        return graph_id, ""
+        return graph_id, "", 0, 0xFFFFFFFF, 0xFFFFFFFF
     pos += 4  # m_fDistance
     pos += 4  # m_bDirectControl
     pos += 4  # m_tNodeID
+    flags = struct.unpack_from("<I", state, pos)[0]
     pos += 4  # m_flags
-    custom, _ = _cstring(state, pos, len(state))
-    return graph_id, custom
+    custom, pos = _cstring(state, pos, len(state))
+    story_id = struct.unpack_from("<I", state, pos)[0] if pos + 4 <= len(state) else 0xFFFFFFFF
+    pos += 4
+    spawn_story_id = struct.unpack_from("<I", state, pos)[0] if pos + 4 <= len(state) else 0xFFFFFFFF
+    return graph_id, custom, flags, story_id, spawn_story_id
 
 
 def _trader_prefix_end(state: bytes) -> int | None:
@@ -86,23 +94,24 @@ def _trader_prefix_end(state: bytes) -> int | None:
     return pos
 
 
-def _state_info(section: str, state: bytes, graph_count: int) -> tuple[int, str]:
-    graph_id, custom = _base_state(state, 0)
+def _state_info(section: str, state: bytes, graph_count: int):
+    info = _base_state(state, 0)
+    graph_id, _custom, _flags, _story, _spawn_story = info
     if graph_id < graph_count:
-        return graph_id, custom
+        return info
 
     # CSE_ALifeTraderAbstract is written before the base CSE_ALifeObject
     # state, so stalkers need the prefix skipped manually.
     if any(token in section.lower() for token in ("stalker", "staler", "trader")):
         prefix = _trader_prefix_end(state)
         if prefix is not None:
-            graph_id, custom = _base_state(state, prefix)
-            if graph_id < graph_count:
-                return graph_id, custom
-    return graph_id, custom
+            info = _base_state(state, prefix)
+            if info[0] < graph_count:
+                return info
+    return info
 
 
-def _spawn_packet(packet: bytes) -> tuple[str, str, tuple[float, float, float], bytes, int | None]:
+def _spawn_packet(packet: bytes):
     pos = 0
     if len(packet) < 2:
         raise ValueError("short spawn packet")
@@ -143,7 +152,16 @@ def _spawn_packet(packet: bytes) -> tuple[str, str, tuple[float, float, float], 
     state_size = struct.unpack_from("<H", packet, pos)[0]
     pos += 2
     state = packet[pos:pos + state_size]
-    return section, name, (x, y, z), state, version
+    return section, name, (x, y, z), state, version, flags
+
+
+def read_all_spawn_chunk(path: str | Path, chunk_id: int = 4) -> bytes | None:
+    """Return an embedded top-level chunk (game.graph is chunk 4)."""
+    data = Path(path).read_bytes()
+    for cid, start, end in _chunks(data, 0, len(data)):
+        if cid == chunk_id:
+            return data[start:end]
+    return None
 
 
 def read_all_spawn(path: str | Path, graph_vertex_count: int) -> list[AllSpawnObject]:
@@ -175,8 +193,9 @@ def read_all_spawn(path: str | Path, graph_vertex_count: int) -> list[AllSpawnOb
         packet_size = struct.unpack_from("<H", data, packet_start)[0]
         packet = data[packet_start + 2:packet_start + 2 + packet_size]
         try:
-            section, name, pos, state, version = _spawn_packet(packet)
-            graph_id, custom = _state_info(section, state, graph_vertex_count)
+            section, name, pos, state, version, flags = _spawn_packet(packet)
+            graph_id, custom, state_flags, story_id, spawn_story_id = _state_info(
+                section, state, graph_vertex_count)
         except (ValueError, struct.error):
             continue
         objects.append(AllSpawnObject(
@@ -188,5 +207,9 @@ def read_all_spawn(path: str | Path, graph_vertex_count: int) -> list[AllSpawnOb
             custom=custom,
             version=version,
             packet_size=packet_size,
+            spawn_flags=flags,
+            state_flags=state_flags,
+            story_id=story_id,
+            spawn_story_id=spawn_story_id,
         ))
     return objects
