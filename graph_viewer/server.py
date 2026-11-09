@@ -26,6 +26,14 @@ from core.game_graph import (
 from core.game_maps import read_level_maps
 from core.paths import GamePaths, WEB_DIR
 from core.presets import read_terrain_presets
+from core.smart_terrain import (
+    first_section,
+    parse_number,
+    parse_respawn_sections,
+    read_config_sections,
+    read_spawn_respawners,
+    read_spawn_smart_terrains,
+)
 
 
 @dataclass
@@ -49,6 +57,7 @@ class ViewerState:
         self._spawn_cache: dict[str, dict] = {}
         self._level_files: dict[str, dict] = {}
         self._maps: dict | None = None
+        self._smart_terrains: dict | None = None
         self._textures: dict[tuple[str, str | None], bytes] = {}
         self._lock = threading.Lock()
 
@@ -147,6 +156,121 @@ class ViewerState:
             names = [level.name for level in self.graph.levels.values()]
             self._maps = read_level_maps(self.paths, names)
         return self._maps
+
+    def _nearest_vertex(self, level_id: int, x: float, z: float):
+        best = None
+        best_distance = float("inf")
+        for vertex in self.graph.vertices:
+            if vertex.level_id != level_id:
+                continue
+            dx = vertex.local[0] - x
+            dz = vertex.local[2] - z
+            distance = dx * dx + dz * dz
+            if distance < best_distance:
+                best_distance = distance
+                best = vertex
+        return best, best_distance ** 0.5 if best is not None else None
+
+    def smart_terrains(self) -> dict:
+        """Return smart terrains and respawners parsed from all spawns."""
+        if self._smart_terrains is not None:
+            return self._smart_terrains
+
+        levels = sorted(self.graph.levels.values(), key=lambda item: item.id)
+        level_by_name = {level.name: level for level in levels}
+        st_items: list[dict] = []
+        respawner_items: list[dict] = []
+
+        for level in levels:
+            spawn = self.paths.level_spawn(level.name)
+            if not spawn.is_file():
+                continue
+            for raw in read_spawn_smart_terrains(spawn):
+                sections, source = read_config_sections(
+                    self.paths.gamedata, raw["include"], raw["inline"])
+                config = first_section(sections, ("smart_terrain", "gulag1"))
+                vertex, distance = self._nearest_vertex(level.id, *raw["pos"][0::2])
+                communities = [
+                    value for value in
+                    (part.strip() for part in config.get("communities", "").split(","))
+                    if value
+                ]
+                st_items.append({
+                    "id": raw["id"],
+                    "name": raw["name"],
+                    "level": level.id,
+                    "level_name": level.name,
+                    "pos": raw["pos"],
+                    "vertex": vertex.id if vertex is not None else None,
+                    "distance": round(distance, 3) if distance is not None else None,
+                    "type": config.get("type", ""),
+                    "capacity": parse_number(config.get("capacity")),
+                    "communities": communities,
+                    "respawn": config.get("respawn", ""),
+                    "preset": config.get("preset", ""),
+                    "stay": config.get("stay", ""),
+                    "groups": config.get("groups", ""),
+                    "cond": config.get("cond", ""),
+                    "config": source,
+                    "include": raw["include"],
+                })
+
+            for raw in read_spawn_respawners(spawn):
+                sections, source = read_config_sections(
+                    self.paths.gamedata, raw["include"], raw["inline"])
+                config = first_section(sections, ("respawn",))
+                spawns = parse_respawn_sections(config.get("respawn_section", ""))
+                vertex, distance = self._nearest_vertex(level.id, *raw["pos"][0::2])
+                idle = config.get("idle_spawn", "")
+                idle_preset = {
+                    "seldom": 345600,
+                    "medium": 172800,
+                    "often": 86400,
+                }.get(idle)
+                respawner_items.append({
+                    "id": raw["id"],
+                    "name": raw["name"],
+                    "level": level.id,
+                    "level_name": level.name,
+                    "pos": raw["pos"],
+                    "vertex": vertex.id if vertex is not None else None,
+                    "distance": round(distance, 3) if distance is not None else None,
+                    "spawns": spawns,
+                    "max_count": parse_number(config.get("max_count")),
+                    "min_count": parse_number(config.get("min_count")),
+                    "max_spawn": parse_number(config.get("max_spawn")),
+                    "idle_spawn": idle,
+                    "idle_seconds": idle_preset,
+                    "respawn_radius": parse_number(config.get("respawn_radius")),
+                    "conditions": config.get("conditions", ""),
+                    "spawn_once": config.get("spawn_once", ""),
+                    "config": source,
+                    "include": raw["include"],
+                })
+
+        # Smart terrains can reference a respawner by name (for artifact boxes,
+        # inventory respawns and similar setups).
+        respawner_by_name = {item["name"]: item for item in respawner_items}
+        for item in st_items:
+            linked = respawner_by_name.get(item["respawn"])
+            item["respawn_config"] = linked["config"] if linked else ""
+
+        counts: dict[str, int] = {}
+        for item in st_items:
+            key = item["type"] or "unknown"
+            counts[key] = counts.get(key, 0) + 1
+
+        payload = {
+            "smart_terrains": st_items,
+            "respawners": respawner_items,
+            "counts": {
+                "smart_terrains": len(st_items),
+                "respawners": len(respawner_items),
+                "by_type": counts,
+            },
+        }
+        self._smart_terrains = payload
+        return payload
 
     def texture(self, kind: str, level_name: str | None = None) -> bytes:
         key = (kind, level_name)
@@ -306,6 +430,9 @@ class ViewerHandler(BaseHTTPRequestHandler):
                 return
             if path == "/api/maps":
                 self._json(self.state.maps())
+                return
+            if path == "/api/smart_terrains":
+                self._json(self.state.smart_terrains())
                 return
             if path == "/api/textures/global_map":
                 self._send(HTTPStatus.OK, self.state.texture("global_map"),

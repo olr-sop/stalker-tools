@@ -20,6 +20,11 @@ from core.game_maps import read_level_maps  # noqa: E402
 from core.paths import GamePaths  # noqa: E402
 from core.presets import read_terrain_presets  # noqa: E402
 from core.dds import decode_dds, dds_to_png  # noqa: E402
+from core.smart_terrain import (  # noqa: E402
+    read_config_sections,
+    read_spawn_respawners,
+    read_spawn_smart_terrains,
+)
 
 
 class GraphParsingTest(unittest.TestCase):
@@ -66,6 +71,40 @@ class GraphParsingTest(unittest.TestCase):
         self.assertIn("mil_graph_point_0001", by_name)
         self.assertIn("jnm", by_name)
         self.assertIn("mil_graph_point_00e8", by_name)
+
+    def test_spawn_smart_terrains(self):
+        spawn = self.paths.level_spawn("l01_escape")
+        smart = read_spawn_smart_terrains(spawn)
+        respawners = read_spawn_respawners(spawn)
+        self.assertEqual(len(smart), 34)
+        self.assertEqual(len(respawners), 2)
+
+        blockpost = next(item for item in smart if item["name"] == "esc_blokpost")
+        sections, source = read_config_sections(
+            self.paths.gamedata, blockpost["include"], blockpost["inline"])
+        self.assertTrue(source.endswith("scripts/smart/escape/esc_smart_military_chekpoint.ltx"))
+        self.assertEqual(sections["smart_terrain"]["type"], "esc_blokpost")
+        self.assertEqual(sections["smart_terrain"]["capacity"], "10")
+
+        soldier = next(item for item in respawners
+                       if item["name"] == "esc2_blockpost_soldier_respawn")
+        sections, _ = read_config_sections(
+            self.paths.gamedata, soldier["include"], soldier["inline"])
+        self.assertEqual(sections["respawn"]["max_count"], "10")
+        self.assertIn("sim_respawn_soldier_regular", sections["respawn"]["respawn_section"])
+
+    def test_all_smart_terrains(self):
+        from server import ViewerState  # local import: server builds the graph too
+
+        state = ViewerState(self.paths)
+        payload = state.smart_terrains()
+        self.assertEqual(payload["counts"]["smart_terrains"], 261)
+        self.assertEqual(payload["counts"]["respawners"], 97)
+        self.assertEqual(payload["counts"]["by_type"]["general_lair"], 189)
+        self.assertEqual(payload["counts"]["by_type"]["general_lager"], 62)
+        self.assertTrue(all(item["vertex"] is not None
+                            for item in payload["smart_terrains"]))
+        self.assertTrue(all(item["spawns"] for item in payload["respawners"]))
 
     def test_terrain_presets(self):
         presets = {item["id"]: item for item in read_terrain_presets(self.paths)}
