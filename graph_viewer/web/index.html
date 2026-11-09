@@ -28,11 +28,7 @@
     </div>
     <div class="hint">
       Можно указать папку игры с <code>fsgame.ltx</code>, папку
-      <code>gamedata</code> или корень воркспейса. Виртуальные пути
-      <code>$game_data$</code>, <code>$game_config$</code>,
-      <code>$game_levels$</code>, <code>$game_spawn$</code> и
-      <code>$game_textures$</code> берутся из <code>fsgame.ltx</code>.
-      Если файла нет, используются стандартные папки.
+      <code>gamedata</code>.
     </div>
   </section>
 
@@ -128,8 +124,9 @@
           <label><input type="checkbox" id="show-names"> подписи вершин</label>
         </div>
         <div class="hint">
-          Restricted остаются красными при любой маске. Маска только приглушает
-          остальные вершины. Подписи вершин и переходов выключены по умолчанию.
+          «restricted» и «переходы» не скрывают вершины — они только
+          включают их подсветку. Restricted остаются красными при любой
+          маске; маска приглушает остальные вершины.
         </div>
       </div>
     </details>

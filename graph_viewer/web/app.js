@@ -995,9 +995,8 @@ function maskMatch(vertex, masks) {
 }
 
 function vertexFillColor(matched, restricted, transition, normalColor) {
-  // Restricted graph points stay visibly red even when the current terrain
-  // mask does not allow them. The mask only dims their fill; it does not
-  // erase the "restricted" signal.
+  // ``restricted`` here means the restricted highlight is enabled; the mask
+  // only dims the fill and does not erase the "restricted" signal.
   if (restricted) {
     return matched ? COLORS.restricted : 'rgba(255, 107, 107, 0.55)';
   }
@@ -1251,7 +1250,7 @@ function drawLevel() {
 
   drawLevelBackdrop();
 
-  if (showEdges && showGraph) {
+  if (showGraph && (showEdges || showOneWay)) {
     ctx.lineWidth = state.style.edgeWidth;
     for (const id of levelIds) {
       const vertex = state.vertices[id];
@@ -1260,6 +1259,7 @@ function drawLevel() {
         const other = state.vertices[target];
         if (!other || other.level !== levelId) continue;
         const oneWay = state.oneWaySet.has(`${id},${target}`);
+        if (!showEdges && !(oneWay && showOneWay)) continue;
         if (oneWay) {
           ctx.strokeStyle = showOneWay ? 'rgba(255, 180, 84, 0.62)' : COLORS.edge;
         } else {
@@ -1291,8 +1291,8 @@ function drawLevel() {
       const vertex = state.vertices[id];
       const restricted = vertex.types[1] !== 0;
       const transition = vertex.types[0] === 0 || hasCrossEdge(vertex, levelId);
-      if (!showRestricted && restricted) continue;
-      if (!showTransitions && transition) continue;
+      const highlightRestricted = restricted && showRestricted;
+      const highlightTransition = transition && showTransitions;
       const matched = !filter || maskMatch(vertex, state.masks);
       const x = screenX(vertex.local[0]);
       const y = screenY(vertex.local[2]);
@@ -1301,9 +1301,10 @@ function drawLevel() {
         * state.style.vertexScale;
       ctx.beginPath();
       ctx.arc(x, y, radius, 0, Math.PI * 2);
-      ctx.fillStyle = vertexFillColor(matched, restricted, transition, COLORS.vertex);
+      ctx.fillStyle = vertexFillColor(
+        matched, highlightRestricted, highlightTransition, COLORS.vertex);
       ctx.fill();
-      if (transition && matched) {
+      if (highlightTransition && matched) {
         ctx.strokeStyle = 'rgba(87, 214, 210, 0.65)';
         ctx.lineWidth = state.style.edgeWidth;
         ctx.beginPath();
@@ -1322,7 +1323,7 @@ function drawLevel() {
 
   if (showGraph) {
     drawMarkers();
-    if (state.style.showNames) {
+    if (showVertices && state.style.showNames) {
       drawVertexNames(levelId);
     }
     drawFailOverlay();
@@ -1695,6 +1696,7 @@ function drawAll() {
   const showTransitions = state.style.showTransitions;
   const showOneWay = state.style.showOneWay;
   const showEdges = state.style.showEdges;
+  const showVertices = state.style.showVertices;
 
   // Cell backgrounds and labels.
   for (const level of state.levels) {
@@ -1732,17 +1734,18 @@ function drawAll() {
   }
 
   // Intra-level edges.
-  if (showEdges) {
+  if (showEdges || showOneWay) {
     for (const vertex of state.vertices) {
       const a = allScreen(vertex, cells);
       const dim = filter && !maskMatch(vertex, state.masks);
       for (const [target] of vertex.edges) {
         const other = state.vertices[target];
         if (!other || other.level !== vertex.level) continue;
-        const b = allScreen(other, cells);
         const oneWay = state.oneWaySet.has(`${vertex.id},${target}`);
-        ctx.strokeStyle = oneWay
-          ? (showOneWay ? 'rgba(255, 180, 84, 0.55)' : 'rgba(120, 155, 190, 0.13)')
+        if (!showEdges && !(oneWay && showOneWay)) continue;
+        const b = allScreen(other, cells);
+        ctx.strokeStyle = oneWay && showOneWay
+          ? 'rgba(255, 180, 84, 0.55)'
           : (dim ? 'rgba(120, 155, 190, 0.07)' : 'rgba(120, 155, 190, 0.16)');
         ctx.lineWidth = (oneWay && showOneWay ? 1 : 0.6) * state.style.edgeWidth;
         ctx.beginPath();
@@ -1759,6 +1762,8 @@ function drawAll() {
     for (const [target] of vertex.edges) {
       const other = state.vertices[target];
       if (!other || other.level === vertex.level) continue;
+      const oneWay = state.oneWaySet.has(`${vertex.id},${target}`);
+      if (!showEdges && !(oneWay && showOneWay)) continue;
       const b = allScreen(other, cells);
       const dx = b.x - a.x;
       const dy = b.y - a.y;
@@ -1767,7 +1772,6 @@ function drawAll() {
       const ny = dx / length;
       const bend = Math.min(52, length * 0.16);
       const control = { x: (a.x + b.x) / 2 + nx * bend, y: (a.y + b.y) / 2 + ny * bend };
-      const oneWay = state.oneWaySet.has(`${vertex.id},${target}`);
       const color = oneWay && showOneWay
         ? 'rgba(255, 180, 84, 0.42)'
         : 'rgba(94, 200, 255, 0.32)';
@@ -1826,23 +1830,26 @@ function drawAll() {
   }
 
   // Vertices.
-  for (const vertex of state.vertices) {
-    const restricted = vertex.types[1] !== 0;
-    const transition = vertex.types[0] === 0 || hasCrossEdge(vertex, vertex.level);
-    if (!showRestricted && restricted) continue;
-    if (!showTransitions && transition) continue;
-    const pos = allScreen(vertex, cells);
-    if (!pos.visible) continue;
-    const matched = !filter || maskMatch(vertex, state.masks);
-    const radius = (restricted ? 2.4 : transition ? 2.2 : 1.6) * state.style.vertexScale;
-    ctx.beginPath();
-    ctx.arc(pos.x, pos.y, radius, 0, Math.PI * 2);
-    ctx.fillStyle = vertexFillColor(
-      matched, restricted, transition, 'rgba(220, 235, 250, 0.85)');
-    ctx.fill();
+  if (showVertices) {
+    for (const vertex of state.vertices) {
+      const restricted = vertex.types[1] !== 0;
+      const transition = vertex.types[0] === 0 || hasCrossEdge(vertex, vertex.level);
+      const highlightRestricted = restricted && showRestricted;
+      const highlightTransition = transition && showTransitions;
+      const pos = allScreen(vertex, cells);
+      if (!pos.visible) continue;
+      const matched = !filter || maskMatch(vertex, state.masks);
+      const radius = (highlightRestricted ? 2.4 : highlightTransition ? 2.2 : 1.6)
+        * state.style.vertexScale;
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, radius, 0, Math.PI * 2);
+      ctx.fillStyle = vertexFillColor(
+        matched, highlightRestricted, highlightTransition, 'rgba(220, 235, 250, 0.85)');
+      ctx.fill();
+    }
   }
 
-  if (state.selected != null) {
+  if (showVertices && state.selected != null) {
     const vertex = state.vertices[state.selected];
     const pos = allScreen(vertex, cells);
     if (pos.visible) {
@@ -2287,6 +2294,7 @@ function drawMapView() {
   const showTransitions = state.style.showTransitions;
   const showOneWay = state.style.showOneWay;
   const showEdges = state.style.showEdges;
+  const showVertices = state.style.showVertices;
   const showGraph = state.style.showGameGraph;
 
   // Level rectangles.
@@ -2303,7 +2311,7 @@ function drawMapView() {
   }
 
   // Edges.
-  if (showEdges && showGraph) {
+  if (showGraph && (showEdges || showOneWay)) {
     for (const vertex of state.vertices) {
       const a = vertexScreenPosition(vertex);
       if (!a.visible) continue;
@@ -2313,6 +2321,7 @@ function drawMapView() {
         const b = vertexScreenPosition(other);
         if (!b.visible) continue;
         const oneWay = state.oneWaySet.has(`${vertex.id},${target}`);
+        if (!showEdges && !(oneWay && showOneWay)) continue;
         if (vertex.level !== other.level) {
           const dx = b.x - a.x;
           const dy = b.y - a.y;
@@ -2388,25 +2397,26 @@ function drawMapView() {
     }
   }
 
-  if (showGraph) {
+  if (showGraph && showVertices) {
     for (const vertex of state.vertices) {
       const restricted = vertex.types[1] !== 0;
       const transition = vertex.types[0] === 0 || hasCrossEdge(vertex, vertex.level);
-      if (!showRestricted && restricted) continue;
-      if (!showTransitions && transition) continue;
+      const highlightRestricted = restricted && showRestricted;
+      const highlightTransition = transition && showTransitions;
       const pos = vertexScreenPosition(vertex);
       if (!pos.visible) continue;
       const matched = !filter || maskMatch(vertex, state.masks);
-      const radius = (restricted ? 2.3 : transition ? 2.1 : 1.5) * state.style.vertexScale;
+      const radius = (highlightRestricted ? 2.3 : highlightTransition ? 2.1 : 1.5)
+        * state.style.vertexScale;
       ctx.beginPath();
       ctx.arc(pos.x, pos.y, radius, 0, Math.PI * 2);
       ctx.fillStyle = vertexFillColor(
-        matched, restricted, transition, 'rgba(220, 235, 250, 0.8)');
+        matched, highlightRestricted, highlightTransition, 'rgba(220, 235, 250, 0.8)');
       ctx.fill();
     }
   }
 
-  if (showGraph && state.selected != null) {
+  if (showGraph && showVertices && state.selected != null) {
     const vertex = state.vertices[state.selected];
     const pos = vertexScreenPosition(vertex);
     if (pos.visible) {
@@ -2418,7 +2428,7 @@ function drawMapView() {
     }
   }
 
-  if (showGraph && state.style.showNames) {
+  if (showGraph && showVertices && state.style.showNames) {
     drawVertexNames(null);
   }
   drawSpawnObjects();
@@ -2663,15 +2673,27 @@ function drawOverlayInfo() {
 function drawMapLegend(startY) {
   const items = [];
   if (state.style.showGameGraph) {
-    items.push(
-      { kind: 'circle', color: '#c3d2e3', label: 'вершина гейм-графа' },
-      { kind: 'circle', color: '#ff6b6b', label: 'restricted' },
-      { kind: 'circle', color: '#57d6d2', label: 'переход' },
-      { kind: 'line', color: '#ffb454', label: 'one-way' },
-      { kind: 'line', color: '#69e39a', label: 'путь' },
-      { kind: 'circle', color: '#7cf0b2', label: 'старт' },
-      { kind: 'circle', color: '#ffb454', label: 'цель' },
-    );
+    if (state.style.showVertices) {
+      items.push({ kind: 'circle', color: '#c3d2e3', label: 'вершина гейм-графа' });
+    }
+    if (state.style.showRestricted) {
+      items.push({ kind: 'circle', color: '#ff6b6b', label: 'restricted' });
+    }
+    if (state.style.showTransitions) {
+      items.push({ kind: 'circle', color: '#57d6d2', label: 'переход' });
+    }
+    if (state.style.showOneWay) {
+      items.push({ kind: 'line', color: '#ffb454', label: 'one-way' });
+    }
+    if (state.path) {
+      items.push({ kind: 'line', color: '#69e39a', label: 'путь' });
+    }
+    if (state.start != null) {
+      items.push({ kind: 'circle', color: '#7cf0b2', label: 'старт' });
+    }
+    if (state.target != null) {
+      items.push({ kind: 'circle', color: '#ffb454', label: 'цель' });
+    }
   }
   if (state.style.showSmartTerrains) {
     items.push(
@@ -3005,10 +3027,10 @@ function drawAIMap() {
   }
 
   if (showGraph) {
-    if (state.style.showEdges) drawLevelEdgesOnly();
-    drawLevelVerticesOnly();
+    if (state.style.showEdges || state.style.showOneWay) drawLevelEdgesOnly();
+    if (state.style.showVertices) drawLevelVerticesOnly();
     drawMarkers();
-    if (state.style.showNames && scale > 0.45) {
+    if (state.style.showVertices && state.style.showNames && scale > 0.45) {
       drawVertexNames(state.levelId);
     }
   }
@@ -3027,6 +3049,7 @@ function hasAILink(ai, from, target) {
 function drawLevelEdgesOnly() {
   const ids = state.levelVertices.get(state.levelId) || [];
   const showOneWay = state.style.showOneWay;
+  const showEdges = state.style.showEdges;
   ctx.lineWidth = 0.7 * state.style.edgeWidth;
   for (const id of ids) {
     const vertex = state.vertices[id];
@@ -3034,7 +3057,8 @@ function drawLevelEdgesOnly() {
       const other = state.vertices[target];
       if (!other || other.level !== state.levelId) continue;
       const oneWay = state.oneWaySet.has(`${id},${target}`);
-      ctx.strokeStyle = oneWay
+      if (!showEdges && !(oneWay && showOneWay)) continue;
+      ctx.strokeStyle = oneWay && showOneWay
         ? 'rgba(255, 180, 84, 0.45)'
         : 'rgba(190, 215, 235, 0.18)';
       const x1 = screenX(vertex.local[0]);
@@ -3062,15 +3086,16 @@ function drawLevelVerticesOnly() {
     const vertex = state.vertices[id];
     const restricted = vertex.types[1] !== 0;
     const transition = vertex.types[0] === 0 || hasCrossEdge(vertex, state.levelId);
-    if (!showRestricted && restricted) continue;
-    if (!showTransitions && transition) continue;
+    const highlightRestricted = restricted && showRestricted;
+    const highlightTransition = transition && showTransitions;
     const matched = !filter || maskMatch(vertex, state.masks);
     const x = screenX(vertex.local[0]);
     const y = screenY(vertex.local[2]);
     if (x < -20 || x > state.width + 20 || y < -20 || y > state.height + 20) continue;
     ctx.beginPath();
     ctx.arc(x, y, 4.2 * state.style.vertexScale, 0, Math.PI * 2);
-    ctx.fillStyle = vertexFillColor(matched, restricted, transition, '#eaf2fb');
+    ctx.fillStyle = vertexFillColor(
+      matched, highlightRestricted, highlightTransition, '#eaf2fb');
     ctx.fill();
     ctx.strokeStyle = 'rgba(10, 15, 22, 0.85)';
     ctx.lineWidth = 1;
