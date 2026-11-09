@@ -120,6 +120,8 @@ class GraphParsingTest(unittest.TestCase):
         config = state.config_text("scripts\\smart\\general_smart_stalker.ltx")
         self.assertEqual(config["name"], "general_smart_stalker.ltx")
         self.assertIn("[smart_terrain]", config["text"])
+        prefixed = state.config_text("config/scripts/smart/general_smart_stalker.ltx")
+        self.assertEqual(prefixed["name"], "general_smart_stalker.ltx")
         story = state.config_text("game_story_ids.ltx")
         self.assertIn("Номер SID", story["text"])
         with self.assertRaises(ValueError):

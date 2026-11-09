@@ -85,7 +85,7 @@ const state = {
   reachable: null,
   fail: null,
   names: new Map(),
-  namesLevel: null,
+  namesLoaded: new Set(),
   ai: null,
   anim: null,
   transform: { scale: 1, cx: 0, cz: 0 },
@@ -572,6 +572,7 @@ async function boot() {
     state.levelId = null;
     $('level-select').value = '';
     setView('map');
+    loadAllNames();
     updateMetaLine();
     hideLoading();
   } catch (error) {
@@ -2416,6 +2417,9 @@ function drawMapView() {
     }
   }
 
+  if (showGraph && state.style.showNames) {
+    drawVertexNames(null);
+  }
   drawSpawnObjects();
   drawSmartTerrains();
   drawRespawners();
@@ -2425,43 +2429,56 @@ function drawMapView() {
   ctx.textBaseline = 'alphabetic';
 }
 
-function drawVertexNames(levelId) {
-  if (state.transform.scale < 0.35) return;
-  const ids = state.levelVertices.get(levelId) || [];
-  const fontSize = state.style.labelSize;
+function drawVertexNames(levelId = null) {
+  const isMap = state.view === 'map';
+  const scale = isMap ? (state.mapView?.scale || 0) : state.transform.scale;
+  if (scale < 0.35) return;
+  const vertices = levelId == null
+    ? state.vertices
+    : (state.levelVertices.get(levelId) || []).map((id) => state.vertices[id]);
+  const fontSize = Math.max(8, state.style.labelSize - (isMap ? 1 : 0));
+  const normalMinScale = isMap ? 2.5 : 0.9;
   ctx.font = `${fontSize}px Segoe UI, Arial`;
   ctx.textBaseline = 'middle';
-  for (const id of ids) {
-    const vertex = state.vertices[id];
-    const name = state.names.get(id);
-    const transition = vertex.types[0] === 0 || hasCrossEdge(vertex, levelId);
-    if (!name) continue;
-    if (!transition && state.transform.scale < 0.9) continue;
-    if (transition || id === state.selected || id === state.start || id === state.target) {
-      const pointX = screenX(vertex.local[0]);
-      const pointY = screenY(vertex.local[2]);
-      const crossLevels = [...new Set(
-        vertex.edges
-          .map(([target]) => state.vertices[target])
-          .filter((target) => target && target.level !== levelId)
-          .map((target) => state.levelById.get(target.level)?.name || target.level),
-      )];
-      const suffix = crossLevels.length ? ` → ${crossLevels.join(', ')}` : '';
-      let text = `${name}${suffix}`;
-      if (text.length > 46) text = `${text.slice(0, 44)}…`;
-      const width = ctx.measureText(text).width + 8;
-      let labelX = pointX + 7;
-      if (labelX + width > state.width - 6) {
-        labelX = pointX - width - 7;
-      }
-      const labelY = pointY - fontSize * 0.7;
-      ctx.fillStyle = 'rgba(8, 12, 18, 0.72)';
-      ctx.fillRect(labelX - 2, labelY - fontSize * 0.7, width, fontSize + 4);
-      ctx.fillStyle = transition ? COLORS.transition : COLORS.muted;
-      ctx.fillText(text, labelX + 2, labelY);
+  ctx.textAlign = 'left';
+  for (const vertex of vertices) {
+    if (!vertex) continue;
+    if (isMap && hiddenIndoorLevel(vertex.level)) continue;
+    const crossTransition = vertex.edges
+      .some(([target]) => state.vertices[target].level !== vertex.level);
+    const transition = isMap
+      ? crossTransition
+      : vertex.types[0] === 0 || crossTransition;
+    if (!transition && scale < normalMinScale) continue;
+    if (!transition && vertex.id !== state.selected
+        && vertex.id !== state.start && vertex.id !== state.target) continue;
+    const pos = vertexScreenPosition(vertex);
+    if (!pos.visible) continue;
+    if (pos.x < -40 || pos.x > state.width + 40
+        || pos.y < -20 || pos.y > state.height + 20) continue;
+    const name = nameOf(vertex.id) || `v${vertex.id}`;
+    const crossLevels = [...new Set(
+      vertex.edges
+        .map(([target]) => state.vertices[target])
+        .filter((target) => target && target.level !== vertex.level)
+        .map((target) => state.levelById.get(target.level)?.name || target.level),
+    )];
+    const suffix = crossLevels.length ? ` → ${crossLevels.join(', ')}` : '';
+    let text = `${name}${suffix}`;
+    if (text.length > 46) text = `${text.slice(0, 44)}…`;
+    const width = ctx.measureText(text).width + 8;
+    let labelX = pos.x + 7;
+    if (labelX + width > state.width - 6) {
+      labelX = pos.x - width - 7;
     }
+    const labelY = pos.y - fontSize * 0.7;
+    ctx.fillStyle = 'rgba(8, 12, 18, 0.72)';
+    ctx.fillRect(labelX - 2, labelY - fontSize * 0.7, width, fontSize + 4);
+    ctx.fillStyle = transition ? COLORS.transition : COLORS.muted;
+    ctx.fillText(text, labelX + 2, labelY);
   }
   ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'start';
 }
 
 function drawMarkers() {
@@ -3064,25 +3081,29 @@ function drawLevelVerticesOnly() {
 /*  Names                                                                     */
 /* ========================================================================== */
 
-async function loadNames(levelId) {
-  if (state.namesLevel === levelId) return;
+async function loadNames(levelId, redraw = true) {
+  if (state.namesLoaded.has(levelId)) return;
   const level = state.levelById.get(levelId);
   if (!level) return;
   try {
     const payload = await fetchJson(`/api/spawn/${encodeURIComponent(level.name)}`);
-    const names = new Map();
     for (const point of payload.points || []) {
-      if (point.vertex != null && !names.has(point.vertex)) {
-        names.set(point.vertex, point.name);
+      if (point.vertex != null && !state.names.has(point.vertex)) {
+        state.names.set(point.vertex, point.name);
       }
     }
-    state.names = names;
-    state.namesLevel = levelId;
+    state.namesLoaded.add(levelId);
+    if (redraw && ['map', 'level', 'ai'].includes(state.view)) draw();
   } catch (error) {
     console.warn('names:', error);
-    state.names = new Map();
-    state.namesLevel = levelId;
   }
+}
+
+async function loadAllNames() {
+  const pending = state.levels.filter((level) => !state.namesLoaded.has(level.id));
+  if (!pending.length) return;
+  await Promise.all(pending.map((level) => loadNames(level.id, false)));
+  if (['map', 'level', 'ai'].includes(state.view)) draw();
 }
 
 function nameOf(vertexId) {
@@ -3528,6 +3549,9 @@ function setLevel(levelId) {
 
 function nearestVertex(screenXValue, screenYValue, maxDistance = 14) {
   if (state.view === 'world') return null;
+  if (['map', 'level', 'ai'].includes(state.view) && !state.style.showGameGraph) {
+    return null;
+  }
   let best = null;
   let bestDistance = maxDistance;
   if (state.view === 'all') {
@@ -3606,6 +3630,21 @@ function setInspector(title, lines) {
   node.innerHTML = `<b>${esc(title)}</b>${lines.length ? `<br>${lines.join('<br>')}` : ''}`;
 }
 
+function normalizeConfigPath(path) {
+  let clean = String(path || '').trim().replace(/\\/g, '/').replace(/^\/+/, '');
+  while (/^(gamedata\/)?config\//i.test(clean)) {
+    clean = clean.replace(/^(gamedata\/)?config\//i, '');
+  }
+  return clean;
+}
+
+function configSlotHtml(path) {
+  const clean = normalizeConfigPath(path);
+  if (!clean) return '';
+  return `<div id="inspector-cfg" data-cfg="${esc(clean)}" `
+    + `class="cfg-loading">Читаю config/${esc(clean)}…</div>`;
+}
+
 function customCfgPath(custom) {
   if (!custom) return '';
   const match = /(?:^|\r?\n)\s*cfg\s*=\s*([^\r\n;]+)/i.exec(custom);
@@ -3615,26 +3654,27 @@ function customCfgPath(custom) {
       || (path.startsWith("'") && path.endsWith("'"))) {
     path = path.slice(1, -1).trim();
   }
-  return path.replace(/\\/g, '/').replace(/^\/+/, '');
+  return normalizeConfigPath(path);
 }
 
 async function fillInspectorConfig(relative) {
+  const clean = normalizeConfigPath(relative);
   const slot = document.getElementById('inspector-cfg');
-  if (!slot || slot.dataset.cfg !== relative) return;
+  if (!slot || slot.dataset.cfg !== clean) return;
   try {
     const payload = await fetchJson(
-      `/api/config_text?path=${encodeURIComponent(relative)}`);
-    if (slot.dataset.cfg !== relative) return;
+      `/api/config_text?path=${encodeURIComponent(clean)}`);
+    if (slot.dataset.cfg !== clean) return;
     slot.className = 'cfg-file';
-    slot.innerHTML = `<div class="cfg-title">${esc(payload.name || relative)}</div>`
+    slot.innerHTML = `<div class="cfg-title">${esc(payload.name || clean)}</div>`
       + `<pre class="cfg-text">${esc(payload.text || '')}</pre>`
       + (payload.truncated
         ? '<div class="hint">Файл показан не полностью (слишком большой).</div>'
         : '');
   } catch (error) {
-    if (slot.dataset.cfg !== relative) return;
+    if (slot.dataset.cfg !== clean) return;
     slot.className = 'cfg-loading';
-    slot.textContent = `Не удалось прочитать config/${relative}: ${error.message}`;
+    slot.textContent = `Не удалось прочитать config/${clean}: ${error.message}`;
   }
 }
 
@@ -3643,7 +3683,8 @@ function inspectSmartTerrain(item) {
   state.selectedSmart = item.name;
   state.selectedRespawner = null;
   state.selectedSpawn = null;
-  setInspector(`Смарт-террейн: ${item.name}`, [
+  const cfgPath = normalizeConfigPath(item.config || '');
+  const lines = [
     `тип: ${esc(smartTerrainTypeLabel(item.type))}`,
     `уровень: <b>${esc(item.level_name)}</b>`,
     `вместимость: ${item.capacity == null ? '?' : fmt(item.capacity, 0)}`,
@@ -3651,7 +3692,10 @@ function inspectSmartTerrain(item) {
     `пребывание: ${esc(item.stay || 'по умолчанию')}`,
     `конфиг: ${esc(item.config || '—')}`,
     `ближайшая вершина: v${item.vertex} (${fmt(item.distance ?? 0)} м)`,
-  ]);
+  ];
+  if (cfgPath) lines.push(configSlotHtml(cfgPath));
+  setInspector(`Смарт-террейн: ${item.name}`, lines);
+  if (cfgPath) fillInspectorConfig(cfgPath);
 }
 
 function inspectRespawner(item) {
@@ -3659,17 +3703,21 @@ function inspectRespawner(item) {
   state.selectedSmart = null;
   state.selectedRespawner = item.name;
   state.selectedSpawn = null;
+  const cfgPath = normalizeConfigPath(item.config || '');
   const spawns = item.spawns
     .map((spawn) => `${spawn.section} (${fmt(spawn.prob, 0)}%)`)
     .join(', ') || 'не указаны';
-  setInspector(`Респавнер: ${item.name}`, [
+  const lines = [
     `уровень: <b>${esc(item.level_name)}</b>`,
     `спавнит: ${esc(spawns)}`,
     `максимум: ${fmt(item.max_count ?? 0, 0)} · за тик: ${fmt(item.max_spawn ?? 0, 0)}`,
     `пауза: ${esc(respawnIdleLabel(item))}`,
     `конфиг: ${esc(item.config || '—')}`,
     `ближайшая вершина: v${item.vertex} (${fmt(item.distance ?? 0)} м)`,
-  ]);
+  ];
+  if (cfgPath) lines.push(configSlotHtml(cfgPath));
+  setInspector(`Респавнер: ${item.name}`, lines);
+  if (cfgPath) fillInspectorConfig(cfgPath);
 }
 
 function inspectSpawnObject(item) {
@@ -3942,24 +3990,11 @@ function showTooltip(event) {
       state.hoverSmart = respawner.name;
       draw();
     }
-    const spawnList = respawner.spawns.length
-      ? respawner.spawns
-        .map((item) => `${item.section} — ${fmt(item.prob, 0)}%`)
-        .join(', ')
-      : 'не указаны';
     tooltip.textContent = [
       'РЕСПАВНЕР',
       `Имя: ${respawner.name}`,
       `Уровень: ${respawner.level_name}`,
-      `Спавнит: ${spawnList}`,
-      `Максимум живых: ${respawner.max_count == null ? '?' : fmt(respawner.max_count, 0)}`,
-      `За один тик: ${respawner.max_spawn == null ? '?' : fmt(respawner.max_spawn, 0)}`,
-      `Пауза: ${respawnIdleLabel(respawner)}`,
-      respawner.conditions ? `Условие: ${respawner.conditions}` : '',
-      respawner.config ? `Конфиг: ${respawner.config}` : '',
-      `Ближайшая вершина гейм-графа: v${respawner.vertex} (${fmt(respawner.distance ?? 0)} м)`,
-      `Позиция: x=${fmt(respawner.pos[0])}, z=${fmt(respawner.pos[2])}`,
-    ].filter(Boolean).join('\n');
+    ].join('\n');
     tooltip.style.left = `${event.clientX}px`;
     tooltip.style.top = `${event.clientY}px`;
     tooltip.classList.add('visible');
@@ -3972,22 +4007,12 @@ function showTooltip(event) {
       state.hoverSmart = smart.name;
       draw();
     }
-    const communities = smart.communities.length
-      ? smart.communities.join(', ')
-      : 'не ограничены';
     tooltip.textContent = [
       'СМАРТ-ТЕРРЕЙН',
       `Имя: ${smart.name}`,
       `Тип: ${smartTerrainTypeLabel(smart.type)}`,
       `Уровень: ${smart.level_name}`,
-      `Вместимость: ${smart.capacity == null ? '?' : fmt(smart.capacity, 0)} мест`,
-      `Сообщества: ${communities}`,
-      `Пребывание: ${smart.stay || 'по умолчанию'}`,
-      smart.respawn ? `Связанный респавнер: ${smart.respawn}` : '',
-      smart.config ? `Конфиг: ${smart.config}` : '',
-      `Ближайшая вершина гейм-графа: v${smart.vertex} (${fmt(smart.distance ?? 0)} м)`,
-      `Позиция: x=${fmt(smart.pos[0])}, z=${fmt(smart.pos[2])}`,
-    ].filter(Boolean).join('\n');
+    ].join('\n');
     tooltip.style.left = `${event.clientX}px`;
     tooltip.style.top = `${event.clientY}px`;
     tooltip.classList.add('visible');
@@ -4054,7 +4079,7 @@ function showTooltip(event) {
   const lines = [
     'ВЕРШИНА ГЕЙМ-ГРАФА',
     `ID: v${vertex.id}`,
-    `Имя граф-поинта: ${name || 'не найдено'}`,
+    `Имя граф-поинта: ${name || `v${vertex.id}`}`,
     `Уровень: ${state.levelById.get(vertex.level)?.name || vertex.level}`,
     `Тип локаций: [${vertex.types.join(', ')}]`,
     `Координаты: x=${fmt(vertex.local[0])}, y=${fmt(vertex.local[1])}, z=${fmt(vertex.local[2])}`,

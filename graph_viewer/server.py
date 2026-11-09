@@ -252,6 +252,13 @@ class ViewerState:
         """
         root = self.paths.config_dir.resolve()
         cleaned = (relative or "").strip().replace("\\", "/").lstrip("/")
+        # Smart-terrain and respawner configs are stored as
+        # ``config/scripts/...``; strip the config prefix so the same API
+        # accepts both forms.
+        while cleaned.lower().startswith("gamedata/config/"):
+            cleaned = cleaned[len("gamedata/config/"):]
+        while cleaned.lower().startswith("config/"):
+            cleaned = cleaned[len("config/"):]
         if not cleaned:
             raise ValueError("path is required")
         target = (root / cleaned).resolve()
