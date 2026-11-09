@@ -171,6 +171,15 @@ details.help code {
 #st-start, #st-target { width: 100%; margin: 3px 0; }
 #gamedata-input { width: 100%; font-family: Consolas, monospace; font-size: 11px; }
 #gamedata-status { overflow-wrap: anywhere; }
+.panel-subtitle {
+  margin: 8px 0 3px;
+  color: #9fc2da;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.mode-hidden { display: none !important; }
 .small { font-size: 11px; }
 .muted { color: var(--muted); }
 

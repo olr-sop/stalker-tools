@@ -57,6 +57,8 @@ const state = {
   spawnObjects: [],
   spawnCounts: null,
   spawnSource: '',
+  spawnFiles: [],
+  spawnFile: null,
   smartRoute: null,
   hoverSmart: null,
   hoverSpawn: null,
@@ -89,10 +91,15 @@ const state = {
   dpr: 1,
   drag: null,
   style: {
+    styleVersion: 2,
     showLevelBg: false,
     showGlobalMap: true,
     showMapMinimaps: true,
     showUnderground: true,
+    showGameGraph: true,
+    showLevelLabels: true,
+    showSmartLabels: false,
+    showSpawnLabels: false,
     showSmartTerrains: true,
     showRespawners: false,
     bgOpacity: 0.55,
@@ -105,6 +112,10 @@ const state = {
     showSpawnObjects: false,
     spawnStalkers: true,
     spawnMonsters: true,
+    spawnOutfits: false,
+    spawnWeapons: false,
+    spawnAmmo: false,
+    spawnArtifacts: false,
     spawnItems: false,
     spawnZones: false,
     spawnRestrictors: false,
@@ -204,11 +215,19 @@ function readStyleControls() {
   style.showGlobalMap = $('show-global-map').checked;
   style.showMapMinimaps = $('show-map-minimaps').checked;
   style.showUnderground = $('show-underground').checked;
+  style.showGameGraph = $('show-game-graph').checked;
+  style.showLevelLabels = $('show-level-labels').checked;
+  style.showSmartLabels = $('show-smart-labels').checked;
+  style.showSpawnLabels = $('show-spawn-labels').checked;
   style.showSmartTerrains = $('show-smart-terrains').checked;
   style.showRespawners = $('show-respawners').checked;
   style.showSpawnObjects = $('show-spawn-objects').checked;
   style.spawnStalkers = $('spawn-stalkers').checked;
   style.spawnMonsters = $('spawn-monsters').checked;
+  style.spawnOutfits = $('spawn-outfits').checked;
+  style.spawnWeapons = $('spawn-weapons').checked;
+  style.spawnAmmo = $('spawn-ammo').checked;
+  style.spawnArtifacts = $('spawn-artifacts').checked;
   style.spawnItems = $('spawn-items').checked;
   style.spawnZones = $('spawn-zones').checked;
   style.spawnRestrictors = $('spawn-restrictors').checked;
@@ -240,11 +259,19 @@ function applyStyleControls() {
   $('show-global-map').checked = !!style.showGlobalMap;
   $('show-map-minimaps').checked = !!style.showMapMinimaps;
   $('show-underground').checked = !!style.showUnderground;
+  $('show-game-graph').checked = !!style.showGameGraph;
+  $('show-level-labels').checked = !!style.showLevelLabels;
+  $('show-smart-labels').checked = !!style.showSmartLabels;
+  $('show-spawn-labels').checked = !!style.showSpawnLabels;
   $('show-smart-terrains').checked = !!style.showSmartTerrains;
   $('show-respawners').checked = !!style.showRespawners;
   $('show-spawn-objects').checked = !!style.showSpawnObjects;
   $('spawn-stalkers').checked = !!style.spawnStalkers;
   $('spawn-monsters').checked = !!style.spawnMonsters;
+  $('spawn-outfits').checked = !!style.spawnOutfits;
+  $('spawn-weapons').checked = !!style.spawnWeapons;
+  $('spawn-ammo').checked = !!style.spawnAmmo;
+  $('spawn-artifacts').checked = !!style.spawnArtifacts;
   $('spawn-items').checked = !!style.spawnItems;
   $('spawn-zones').checked = !!style.spawnZones;
   $('spawn-restrictors').checked = !!style.spawnRestrictors;
@@ -268,7 +295,10 @@ function loadStyle() {
     const raw = localStorage.getItem(STYLE_KEY);
     if (raw) {
       const data = JSON.parse(raw);
-      if (data && typeof data === 'object') Object.assign(state.style, data);
+      if (data && typeof data === 'object'
+        && data.styleVersion === state.style.styleVersion) {
+        Object.assign(state.style, data);
+      }
     }
   } catch (error) {
     console.warn('style:', error);
@@ -451,6 +481,7 @@ async function boot() {
     buildIndexes();
     buildLevelSelect();
     await loadPresets();
+    await loadSpawnList();
     try {
       await loadSmartTerrains();
     } catch (error) {
@@ -465,14 +496,9 @@ async function boot() {
     }
     loadWorldMap();
     loadAITexture();
-    const first = state.levels.find((item) => item.name === 'l09_military') || state.levels[0];
-    state.levelId = first.id;
-    $('level-select').value = String(first.id);
-    setView('level');
-    loadLevelTexture(first.id);
-    await loadNames(first.id);
-    fit();
-    draw();
+    state.levelId = null;
+    $('level-select').value = '';
+    setView('map');
     updateMetaLine();
     hideLoading();
   } catch (error) {
@@ -557,6 +583,10 @@ function buildIndexes() {
 function buildLevelSelect() {
   const select = $('level-select');
   select.innerHTML = '';
+  const placeholder = document.createElement('option');
+  placeholder.value = '';
+  placeholder.textContent = '— выберите уровень —';
+  select.appendChild(placeholder);
   for (const level of state.levels) {
     const stats = state.levelStats.get(level.id) || {};
     const option = document.createElement('option');
@@ -564,11 +594,14 @@ function buildLevelSelect() {
     option.textContent = `${level.name}  ·  ${stats.vertices ?? '?'} v`;
     select.appendChild(option);
   }
+  select.value = state.levelId == null ? '' : String(state.levelId);
   select.addEventListener('change', () => {
+    if (!select.value) return;
     const levelId = Number(select.value);
     if (levelId !== state.levelId) {
       setLevel(levelId);
     }
+    if (state.view !== 'level' && state.view !== 'ai') setView('level');
   });
 }
 
@@ -592,6 +625,55 @@ async function loadSmartTerrains() {
   state.smartByName = new Map(state.smartTerrains.map((item) => [item.name, item]));
   state.smartCounts = payload.counts || null;
   buildSmartTerrainSelects();
+}
+
+async function loadSpawnList() {
+  const payload = await fetchJson('/api/spawns');
+  state.spawnFiles = payload.spawns || [];
+  state.spawnFile = payload.active || null;
+  const select = $('spawn-select');
+  if (!select) return;
+  select.innerHTML = '';
+  if (!state.spawnFiles.length) {
+    const option = document.createElement('option');
+    option.value = '';
+    option.textContent = 'level.spawn (fallback)';
+    select.appendChild(option);
+    select.value = '';
+    return;
+  }
+  for (const spawn of state.spawnFiles) {
+    const option = document.createElement('option');
+    option.value = spawn.name;
+    option.textContent = `${spawn.name} · ${(spawn.size / (1024 * 1024)).toFixed(1)} МБ`;
+    select.appendChild(option);
+  }
+  if (state.spawnFile) select.value = state.spawnFile;
+}
+
+async function selectSpawn(name) {
+  const response = await fetch('/api/spawns', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name }),
+  });
+  let payload = null;
+  try {
+    payload = await response.json();
+  } catch (error) {
+    payload = { error: String(error) };
+  }
+  if (!response.ok) throw new Error(payload.error || String(response.status));
+  state.spawnFile = payload.active || name;
+  showLoading('Перечитываю спавн…');
+  try {
+    await loadSmartTerrains();
+    await loadSpawnObjects();
+    draw();
+    toast(`Спавн: ${state.spawnFile}`);
+  } finally {
+    hideLoading();
+  }
 }
 
 async function loadSpawnObjects() {
@@ -841,20 +923,64 @@ function vertexFillColor(matched, restricted, transition, normalColor) {
 /*  View / transform                                                          */
 /* ========================================================================== */
 
+function updateModeUI() {
+  const mode = state.view === 'ai' ? 'level' : state.view;
+  const show = (id, visible) => {
+    const node = $(id);
+    if (node) node.classList.toggle('mode-hidden', !visible);
+  };
+  show('panel-map', mode === 'map');
+  show('panel-level', mode === 'level');
+  show('panel-spawn', mode === 'map' || mode === 'level');
+  show('panel-simulation', mode !== 'world');
+  show('panel-render', true);
+  show('panel-inspector', true);
+  const hints = {
+    map: '«Общая карта» — стартовый режим. Клик по подписи уровня открывает подробный просмотр.',
+    level: 'Подробный просмотр уровня: граф, spawn-объекты, миникарта и AI-сетка.',
+    ai: 'AI-сетка включена поверх подробного просмотра уровня.',
+    all: 'Все уровни сеткой; переходы между уровнями показаны стрелками.',
+    world: 'Топология уровней: только узлы уровней и направленные связи.',
+  };
+  if ($('view-hint')) $('view-hint').textContent = hints[state.view] || '';
+}
+
 function setView(view) {
+  const visual = view === 'ai' ? 'level' : view;
   state.view = view;
-  for (const id of ['all', 'map', 'level', 'world', 'ai']) {
-    $(`view-${id}`).classList.toggle('active', id === view);
+  const sidebar = $('sidebar');
+  if (sidebar) sidebar.scrollTop = 0;
+  for (const id of ['all', 'map', 'level', 'world']) {
+    $(`view-${id}`).classList.toggle('active', id === visual);
   }
+  if ($('show-ai-layer')) $('show-ai-layer').checked = view === 'ai';
   $('level-select').disabled = view === 'world' || view === 'all' || view === 'map';
-  if (view === 'world' || view === 'all') {
-    draw();
-  } else if (view === 'map') {
+
+  if (view === 'map') {
+    state.levelId = null;
+    state.selected = null;
+    $('level-select').value = '';
     if (state.style.showMapMinimaps) loadAllLevelTextures();
+    updateModeUI();
     fitMap();
-  } else {
-    fit();
+    return;
   }
+  if (view === 'level' || view === 'ai') {
+    if (state.levelId == null) {
+      const first = state.levels[0];
+      if (first) {
+        state.levelId = first.id;
+        $('level-select').value = String(first.id);
+        loadLevelTexture(first.id);
+        loadNames(first.id);
+      }
+    }
+    updateModeUI();
+    fit();
+    return;
+  }
+  updateModeUI();
+  draw();
 }
 
 function currentLevelName() {
@@ -1020,10 +1146,11 @@ function drawLevel() {
   const showTransitions = $('show-transitions').checked;
   const showOneWay = $('show-oneway').checked;
   const filter = state.filterMasks && state.masks.length > 0;
+  const showGraph = state.style.showGameGraph;
 
   drawLevelBackdrop();
 
-  if (showEdges) {
+  if (showEdges && showGraph) {
     ctx.lineWidth = state.style.edgeWidth;
     for (const id of levelIds) {
       const vertex = state.vertices[id];
@@ -1053,10 +1180,12 @@ function drawLevel() {
   }
 
   // Path / reachable overlays are drawn under the vertices.
-  drawPathOverlay();
-  drawReachableOverlay();
+  if (showGraph) {
+    drawPathOverlay();
+    drawReachableOverlay();
+  }
 
-  if (showVertices) {
+  if (showVertices && showGraph) {
     for (const id of levelIds) {
       const vertex = state.vertices[id];
       const restricted = vertex.types[1] !== 0;
@@ -1090,11 +1219,14 @@ function drawLevel() {
     }
   }
 
-  drawMarkers();
-  if ($('show-names').checked) {
-    drawVertexNames(levelId);
+  if (showGraph) {
+    drawMarkers();
+    if ($('show-names').checked) {
+      drawVertexNames(levelId);
+    }
+    drawFailOverlay();
   }
-  drawFailOverlay();
+  drawSpawnObjects();
 }
 
 function drawWorld() {
@@ -1757,8 +1889,13 @@ function spawnObjectKey(item) {
 
 function drawSpawnObjects() {
   if (!state.style.showSpawnObjects || !state.spawnObjects.length) return;
-  const zoom = state.mapView?.scale || 0;
-  const base = clamp(1.6 + zoom * 0.7, 1.6, 4.5) * state.style.spawnScale;
+  const zoom = state.view === 'map'
+    ? (state.mapView?.scale || 0)
+    : state.transform.scale;
+  const base = (state.view === 'map'
+    ? clamp(1.6 + zoom * 0.7, 1.6, 4.5)
+    : clamp(2.0 + Math.log10(zoom + 1) * 1.5, 2.0, 6.0))
+    * state.style.spawnScale;
   ctx.globalAlpha = 0.72;
   for (const item of state.spawnObjects) {
     if (item.category === 'smart_terrain' || item.category === 'respawner') continue;
@@ -1798,9 +1935,9 @@ function drawSpawnObjects() {
       ctx.lineWidth = 0.7;
       ctx.stroke();
     }
-    if (state.hoverSpawn === spawnObjectKey(item)) {
+    if (state.style.showSpawnLabels || state.hoverSpawn === spawnObjectKey(item)) {
       ctx.font = `${Math.max(8, state.style.labelSize - 1)}px Segoe UI, Arial`;
-      const text = `${spawnCategoryLabel(item.category)} · ${item.name}`;
+      const text = item.name;
       const width = ctx.measureText(text).width + 6;
       const labelX = pos.x + size + 4;
       const labelY = pos.y - size - 3;
@@ -1818,7 +1955,7 @@ function drawSpawnObjects() {
 }
 
 function nearestSpawnObject(screenXValue, screenYValue, maxDistance = 9) {
-  if (state.view !== 'map' || !state.style.showSpawnObjects) return null;
+  if (!['map', 'level', 'ai'].includes(state.view) || !state.style.showSpawnObjects) return null;
   let best = null;
   let bestDistance = maxDistance;
   for (const item of state.spawnObjects) {
@@ -1840,7 +1977,7 @@ function drawSmartTerrains() {
   const view = state.mapView;
   const zoom = view?.scale || 0;
   const base = clamp(3 + zoom * 1.2, 3, 6.5);
-  const showLabels = zoom >= 2.2;
+  const showLabels = !!state.style.showSmartLabels;
   const routeFrom = state.smartRoute ? state.smartByName.get(state.smartRoute.from) : null;
   const routeTo = state.smartRoute ? state.smartByName.get(state.smartRoute.to) : null;
   for (const item of state.smartTerrains) {
@@ -1873,7 +2010,7 @@ function drawSmartTerrains() {
       ctx.stroke();
     }
     if (showLabels || state.hoverSmart === item.name || item === routeFrom || item === routeTo) {
-      const text = `${item.name} · ${smartTerrainTypeLabel(item.type)}`;
+      const text = item.name;
       ctx.font = `${Math.max(8, state.style.labelSize - 1)}px Segoe UI, Arial`;
       const width = ctx.measureText(text).width + 6;
       const labelX = pos.x + radius + 4;
@@ -1939,12 +2076,14 @@ function drawMapLabels(indoorCells) {
   const drawLabel = (level, x, y, width, text) => {
     ctx.font = `${Math.max(8, state.style.labelSize - 0.5)}px Segoe UI, Arial`;
     const measured = Math.min(width - 6, ctx.measureText(text).width + 8);
-    ctx.fillStyle = 'rgba(8, 13, 19, 0.86)';
-    ctx.fillRect(x, y, measured, 14);
-    ctx.fillStyle = level.id === state.levelId ? COLORS.text : COLORS.muted;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(text, x + 4, y + 7);
+    if (state.style.showLevelLabels) {
+      ctx.fillStyle = 'rgba(8, 13, 19, 0.86)';
+      ctx.fillRect(x, y, measured, 14);
+      ctx.fillStyle = level.id === state.levelId ? COLORS.text : COLORS.muted;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, x + 4, y + 7);
+    }
     state.mapLevelLabels.push({ levelId: level.id, x, y, w: measured, h: 14 });
   };
 
@@ -2012,6 +2151,7 @@ function drawMapView() {
   const showTransitions = $('show-transitions').checked;
   const showOneWay = $('show-oneway').checked;
   const showEdges = $('show-edges').checked;
+  const showGraph = state.style.showGameGraph;
 
   // Level rectangles.
   for (const level of state.levels) {
@@ -2027,7 +2167,7 @@ function drawMapView() {
   }
 
   // Edges.
-  if (showEdges) {
+  if (showEdges && showGraph) {
     for (const vertex of state.vertices) {
       const a = vertexScreenPosition(vertex);
       if (!a.visible) continue;
@@ -2070,9 +2210,9 @@ function drawMapView() {
     }
   }
 
-  drawMapPath();
+  if (showGraph) drawMapPath();
 
-  if (state.reachable) {
+  if (showGraph && state.reachable) {
     for (const id of state.reachable.vertices || []) {
       const vertex = state.vertices[id];
       const pos = vertexScreenPosition(vertex);
@@ -2083,7 +2223,7 @@ function drawMapView() {
       ctx.fill();
     }
   }
-  if (state.fail) {
+  if (showGraph && state.fail) {
     for (const vertex of state.fail.frontier || []) {
       const pos = vertexScreenPosition(vertex);
       if (!pos.visible) continue;
@@ -2112,23 +2252,25 @@ function drawMapView() {
     }
   }
 
-  for (const vertex of state.vertices) {
-    const restricted = vertex.types[1] !== 0;
-    const transition = vertex.types[0] === 0 || hasCrossEdge(vertex, vertex.level);
-    if (!showRestricted && restricted) continue;
-    if (!showTransitions && transition) continue;
-    const pos = vertexScreenPosition(vertex);
-    if (!pos.visible) continue;
-    const matched = !filter || maskMatch(vertex, state.masks);
-    const radius = (restricted ? 2.3 : transition ? 2.1 : 1.5) * state.style.vertexScale;
-    ctx.beginPath();
-    ctx.arc(pos.x, pos.y, radius, 0, Math.PI * 2);
-    ctx.fillStyle = vertexFillColor(
-      matched, restricted, transition, 'rgba(220, 235, 250, 0.8)');
-    ctx.fill();
+  if (showGraph) {
+    for (const vertex of state.vertices) {
+      const restricted = vertex.types[1] !== 0;
+      const transition = vertex.types[0] === 0 || hasCrossEdge(vertex, vertex.level);
+      if (!showRestricted && restricted) continue;
+      if (!showTransitions && transition) continue;
+      const pos = vertexScreenPosition(vertex);
+      if (!pos.visible) continue;
+      const matched = !filter || maskMatch(vertex, state.masks);
+      const radius = (restricted ? 2.3 : transition ? 2.1 : 1.5) * state.style.vertexScale;
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, radius, 0, Math.PI * 2);
+      ctx.fillStyle = vertexFillColor(
+        matched, restricted, transition, 'rgba(220, 235, 250, 0.8)');
+      ctx.fill();
+    }
   }
 
-  if (state.selected != null) {
+  if (showGraph && state.selected != null) {
     const vertex = state.vertices[state.selected];
     const pos = vertexScreenPosition(vertex);
     if (pos.visible) {
@@ -2144,7 +2286,7 @@ function drawMapView() {
   drawSmartTerrains();
   drawRespawners();
   drawMapLabels(indoorCells);
-  drawMarkers();
+  if (showGraph) drawMarkers();
   ctx.textAlign = 'start';
   ctx.textBaseline = 'alphabetic';
 }
@@ -2359,7 +2501,7 @@ function drawOverlayInfo() {
     ctx.fillText(line, state.width - 14, y);
     y += 15;
   }
-  if (state.view === 'map') {
+  if (state.view !== 'all') {
     drawMapLegend(y + 8);
   }
   ctx.textAlign = 'start';
@@ -2367,14 +2509,42 @@ function drawOverlayInfo() {
 }
 
 function drawMapLegend(startY) {
-  const items = [
-    { kind: 'circle', color: '#63d8ff', label: 'лагерь людей' },
-    { kind: 'diamond', color: '#ff9d5c', label: 'логово монстров' },
-    { kind: 'circle', color: '#d29cff', label: 'особый смарт-террейн' },
-    { kind: 'square', color: '#ffb454', label: 'респавнер' },
-  ];
+  const items = [];
+  if (state.style.showGameGraph) {
+    items.push(
+      { kind: 'circle', color: '#c3d2e3', label: 'вершина гейм-графа' },
+      { kind: 'circle', color: '#ff6b6b', label: 'restricted' },
+      { kind: 'circle', color: '#57d6d2', label: 'переход' },
+      { kind: 'line', color: '#ffb454', label: 'one-way' },
+      { kind: 'line', color: '#69e39a', label: 'путь' },
+      { kind: 'circle', color: '#7cf0b2', label: 'старт' },
+      { kind: 'circle', color: '#ffb454', label: 'цель' },
+    );
+  }
+  if (state.view === 'map' && state.style.showSmartTerrains) {
+    items.push(
+      { kind: 'circle', color: '#63d8ff', label: 'лагерь людей' },
+      { kind: 'diamond', color: '#ff9d5c', label: 'логово монстров' },
+      { kind: 'circle', color: '#d29cff', label: 'особый смарт-террейн' },
+    );
+  }
+  if (state.view === 'map' && state.style.showRespawners) {
+    items.push({ kind: 'square', color: '#ffb454', label: 'респавнер' });
+  }
+  if (state.style.showSpawnObjects) {
+    for (const category of Object.keys(SPAWN_LAYER_FLAGS)) {
+      if (!spawnLayerEnabled(category)) continue;
+      items.push({
+        kind: spawnCategoryShape(category),
+        color: spawnCategoryColor(category),
+        label: `спавн: ${spawnCategoryLabel(category)}`,
+      });
+    }
+  }
+  if (!items.length) return;
+
   ctx.font = '11px Segoe UI, Arial';
-  const title = 'ЛЕГЕНДА КАРТЫ';
+  const title = 'ЛЕГЕНДА';
   const titleWidth = ctx.measureText(title).width;
   const itemWidth = Math.max(...items.map((item) => ctx.measureText(item.label).width));
   const width = Math.max(titleWidth, itemWidth) + 42;
@@ -2396,27 +2566,49 @@ function drawMapLegend(startY) {
   let y = top + 30;
   for (const item of items) {
     const markerX = left + 15;
-    ctx.beginPath();
-    if (item.kind === 'diamond') {
-      const radius = 4.5;
-      ctx.moveTo(markerX, y - radius);
-      ctx.lineTo(markerX + radius, y);
-      ctx.lineTo(markerX, y + radius);
-      ctx.lineTo(markerX - radius, y);
-      ctx.closePath();
-    } else if (item.kind === 'square') {
-      const size = 6;
-      ctx.rect(markerX - size / 2, y - size / 2, size, size);
+    if (item.kind === 'line') {
+      ctx.strokeStyle = item.color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(markerX - 5, y);
+      ctx.lineTo(markerX + 5, y);
+      ctx.stroke();
     } else {
-      ctx.arc(markerX, y, 4, 0, Math.PI * 2);
+      ctx.beginPath();
+      if (item.kind === 'diamond') {
+        const radius = 4.5;
+        ctx.moveTo(markerX, y - radius);
+        ctx.lineTo(markerX + radius, y);
+        ctx.lineTo(markerX, y + radius);
+        ctx.lineTo(markerX - radius, y);
+        ctx.closePath();
+      } else if (item.kind === 'square') {
+        const size = 6;
+        ctx.rect(markerX - size / 2, y - size / 2, size, size);
+      } else if (item.kind === 'triangle') {
+        ctx.moveTo(markerX, y - 5);
+        ctx.lineTo(markerX + 5, y + 4);
+        ctx.lineTo(markerX - 5, y + 4);
+        ctx.closePath();
+      } else if (item.kind === 'ring') {
+        ctx.arc(markerX, y, 4.5, 0, Math.PI * 2);
+      } else {
+        ctx.arc(markerX, y, 4, 0, Math.PI * 2);
+      }
+      if (item.kind === 'ring') {
+        ctx.strokeStyle = item.color;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = item.color;
+        ctx.globalAlpha = 0.9;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = 'rgba(6, 11, 17, 0.9)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
     }
-    ctx.fillStyle = item.color;
-    ctx.globalAlpha = 0.9;
-    ctx.fill();
-    ctx.globalAlpha = 1;
-    ctx.strokeStyle = 'rgba(6, 11, 17, 0.9)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
     ctx.fillStyle = item.color;
     ctx.fillText(item.label, left + 26, y + 0.5);
     y += 16;
@@ -2550,7 +2742,7 @@ function buildAIRaster(ai) {
 }
 
 function drawAIMap() {
-  const showGraph = $('ai-graph').checked;
+  const showGraph = $('ai-graph').checked && state.style.showGameGraph;
   if (!state.ai || state.ai.levelId !== state.levelId) {
     if (showGraph) drawLevel();
     drawMarkers();
@@ -2668,6 +2860,7 @@ function drawAIMap() {
       drawVertexNames(state.levelId);
     }
   }
+  drawSpawnObjects();
 }
 
 function hasAILink(ai, from, target) {
@@ -3261,11 +3454,62 @@ function selectVertex(vertex) {
   draw();
 }
 
+function setInspector(title, lines) {
+  const node = $('inspector');
+  node.className = 'inspector';
+  node.innerHTML = `<b>${esc(title)}</b>${lines.length ? `<br>${lines.join('<br>')}` : ''}`;
+}
+
+function inspectSmartTerrain(item) {
+  setInspector(`Смарт-террейн: ${item.name}`, [
+    `тип: ${esc(smartTerrainTypeLabel(item.type))}`,
+    `уровень: <b>${esc(item.level_name)}</b>`,
+    `вместимость: ${item.capacity == null ? '?' : fmt(item.capacity, 0)}`,
+    `сообщества: ${esc(item.communities.join(', ') || 'не ограничены')}`,
+    `пребывание: ${esc(item.stay || 'по умолчанию')}`,
+    `конфиг: ${esc(item.config || '—')}`,
+    `ближайшая вершина: v${item.vertex} (${fmt(item.distance ?? 0)} м)`,
+  ]);
+}
+
+function inspectRespawner(item) {
+  const spawns = item.spawns
+    .map((spawn) => `${spawn.section} (${fmt(spawn.prob, 0)}%)`)
+    .join(', ') || 'не указаны';
+  setInspector(`Респавнер: ${item.name}`, [
+    `уровень: <b>${esc(item.level_name)}</b>`,
+    `спавнит: ${esc(spawns)}`,
+    `максимум: ${fmt(item.max_count ?? 0, 0)} · за тик: ${fmt(item.max_spawn ?? 0, 0)}`,
+    `пауза: ${esc(respawnIdleLabel(item))}`,
+    `конфиг: ${esc(item.config || '—')}`,
+    `ближайшая вершина: v${item.vertex} (${fmt(item.distance ?? 0)} м)`,
+  ]);
+}
+
+function inspectSpawnObject(item) {
+  const lines = [
+    `категория: ${esc(spawnCategoryLabel(item.category))}`,
+    `секция: ${esc(item.section)}`,
+    `уровень: <b>${esc(item.level_name)}</b>`,
+    `позиция: x=${fmt(item.pos[0])}, z=${fmt(item.pos[2])}`,
+  ];
+  if (item.graph_id != null) lines.push(`graph id: ${item.graph_id}`);
+  if (item.spawn_id != null) lines.push(`spawn id: ${item.spawn_id}`);
+  if (item.state_flags != null) {
+    lines.push(`state flags: ${esc(spawnFlagNames(item.state_flags, SPAWN_STATE_FLAGS) || String(item.state_flags))}`);
+  }
+  if (item.spawn_flags != null) {
+    lines.push(`spawn flags: ${esc(spawnFlagNames(item.spawn_flags, SPAWN_PACKET_FLAGS) || String(item.spawn_flags))}`);
+  }
+  if (item.custom) lines.push(`custom data:<br><code>${esc(item.custom.slice(0, 1200))}</code>`);
+  setInspector(`Спавн-объект: ${item.name}`, lines);
+}
+
 function updateInspector(vertex) {
   const node = $('inspector');
   if (!vertex) {
     node.className = 'inspector muted';
-    node.textContent = 'Кликните по вершине.';
+    node.textContent = 'Кликните по вершине или объекту на карте.';
     return;
   }
   node.className = 'inspector';
@@ -3318,6 +3562,10 @@ function spawnCategoryLabel(category) {
   return {
     stalker: 'сталкеры',
     monster: 'монстры',
+    outfit: 'костюмы',
+    weapon: 'оружие',
+    ammo: 'патроны',
+    artifact: 'артефакты',
     item: 'предметы',
     zone: 'аномалии/зоны',
     restrictor: 'рестрикторы',
@@ -3335,6 +3583,10 @@ function spawnCategoryLabel(category) {
 const SPAWN_LAYER_FLAGS = {
   stalker: 'spawnStalkers',
   monster: 'spawnMonsters',
+  outfit: 'spawnOutfits',
+  weapon: 'spawnWeapons',
+  ammo: 'spawnAmmo',
+  artifact: 'spawnArtifacts',
   item: 'spawnItems',
   zone: 'spawnZones',
   restrictor: 'spawnRestrictors',
@@ -3354,6 +3606,10 @@ function spawnCategoryColor(category) {
   return {
     stalker: '#7cf0b2',
     monster: '#ff8f5e',
+    outfit: '#8fd3ff',
+    weapon: '#ffb86b',
+    ammo: '#d7b36b',
+    artifact: '#c58cff',
     item: '#ffe08a',
     zone: '#c79bff',
     restrictor: '#9aa8b8',
@@ -3367,10 +3623,48 @@ function spawnCategoryColor(category) {
 
 function spawnCategoryShape(category) {
   if (category === 'monster') return 'diamond';
-  if (category === 'item' || category === 'prop') return 'square';
+  if (category === 'weapon') return 'triangle';
+  if (category === 'outfit' || category === 'ammo' || category === 'item'
+    || category === 'prop') return 'square';
   if (category === 'zone') return 'ring';
   if (category === 'transition') return 'triangle';
   return 'circle';
+}
+
+const SPAWN_STATE_FLAGS = {
+  1: 'switch',
+  2: 'switch_online',
+  4: 'switch_offline',
+  8: 'interactive',
+  16: 'visible_for_ai',
+  32: 'useful_for_ai',
+  64: 'offline_no_move',
+  128: 'used_ai_locations',
+  256: 'group_behaviour',
+  512: 'can_save',
+  1024: 'visible_for_map',
+  2048: 'use_smart_terrains',
+  4096: 'check_for_separator',
+};
+
+const SPAWN_PACKET_FLAGS = {
+  1: 'local',
+  4: 'has_update',
+  8: 'as_player',
+  16: 'phantom',
+  32: 'spawn_version',
+  64: 'update',
+  128: 'spawn_time',
+  256: 'denied',
+};
+
+function spawnFlagNames(value, mapping) {
+  if (value == null) return '';
+  const names = [];
+  for (const [bit, name] of Object.entries(mapping)) {
+    if (Number(value) & Number(bit)) names.push(name);
+  }
+  return names.join(', ');
 }
 
 function respawnIdleLabel(item) {
@@ -3490,6 +3784,17 @@ function showTooltip(event) {
       `Позиция: x=${fmt(spawnObject.pos[0])}, z=${fmt(spawnObject.pos[2])}`,
       spawnObject.graph_id != null ? `Graph ID: ${spawnObject.graph_id}` : '',
       spawnObject.spawn_id != null ? `Spawn ID: ${spawnObject.spawn_id}` : '',
+      spawnObject.state_flags != null
+        ? `Флаги состояния: ${spawnFlagNames(spawnObject.state_flags, SPAWN_STATE_FLAGS) || String(spawnObject.state_flags)}`
+        : '',
+      spawnObject.spawn_flags != null
+        ? `Флаги пакета: ${spawnFlagNames(spawnObject.spawn_flags, SPAWN_PACKET_FLAGS) || String(spawnObject.spawn_flags)}`
+        : '',
+      spawnObject.story_id != null && spawnObject.story_id !== 0xFFFFFFFF
+        ? `Story ID: ${spawnObject.story_id}` : '',
+      spawnObject.spawn_story_id != null && spawnObject.spawn_story_id !== 0xFFFFFFFF
+        ? `Spawn Story ID: ${spawnObject.spawn_story_id}` : '',
+      spawnObject.custom ? `Custom data:\n${spawnObject.custom.slice(0, 800)}${spawnObject.custom.length > 800 ? '…' : ''}` : '',
     ].filter(Boolean).join('\n');
     tooltip.style.left = `${event.clientX}px`;
     tooltip.style.top = `${event.clientY}px`;
@@ -3637,6 +3942,29 @@ window.addEventListener('mouseup', (event) => {
       }
     }
   }
+  if (!state.pickMode) {
+    const respawner = nearestRespawner(x, y, 13);
+    if (respawner) {
+      state.selected = null;
+      inspectRespawner(respawner);
+      draw();
+      return;
+    }
+    const smart = nearestSmartTerrain(x, y, 13);
+    if (smart) {
+      state.selected = null;
+      inspectSmartTerrain(smart);
+      draw();
+      return;
+    }
+    const spawnObject = nearestSpawnObject(x, y, 10);
+    if (spawnObject) {
+      state.selected = null;
+      inspectSpawnObject(spawnObject);
+      draw();
+      return;
+    }
+  }
   const vertex = nearestVertex(x, y, 16);
   if (!vertex) {
     if (state.pickMode) state.pickMode = null;
@@ -3692,14 +4020,27 @@ $('gamedata-apply').addEventListener('click', applyGamedata);
 $('gamedata-input').addEventListener('keydown', (event) => {
   if (event.key === 'Enter') applyGamedata();
 });
-$('view-all').addEventListener('click', () => setView('all'));$('view-map').addEventListener('click', () => setView('map'));
+$('view-all').addEventListener('click', () => setView('all'));
+$('view-map').addEventListener('click', () => setView('map'));
 $('view-level').addEventListener('click', () => setView('level'));
 $('view-world').addEventListener('click', () => setView('world'));
-$('view-ai').addEventListener('click', () => {
-  setView('ai');
-  if (!state.ai || state.ai.levelId !== state.levelId) {
-    loadAIMap();
+$('show-ai-layer').addEventListener('change', () => {
+  if (!$('show-ai-layer').checked) {
+    if (state.view === 'ai') setView('level');
+    return;
   }
+  if (state.levelId == null) {
+    toast('Сначала выберите уровень');
+    $('show-ai-layer').checked = false;
+    return;
+  }
+  if (!state.ai || state.ai.levelId !== state.levelId) {
+    loadAIMap().then(() => {
+      if ($('show-ai-layer').checked) setView('ai');
+    });
+    return;
+  }
+  setView('ai');
 });
 $('fit').addEventListener('click', fit);
 for (const id of ['show-vertices', 'show-edges', 'show-restricted',
@@ -3803,11 +4144,35 @@ $('btn-animate').addEventListener('click', startAnimation);
 $('anim-speed').addEventListener('input', () => {
   $('anim-speed-value').textContent = $('anim-speed').value;
 });
-$('ai-load').addEventListener('click', loadAIMap);
+$('ai-load').addEventListener('click', async () => {
+  await loadAIMap();
+  if ($('show-ai-layer').checked) setView('ai');
+});
+$('spawn-select').addEventListener('change', async () => {
+  const name = $('spawn-select').value;
+  if (!name) return;
+  try {
+    await selectSpawn(name);
+  } catch (error) {
+    toast(`Спавн не выбран: ${error.message}`);
+  }
+});
+$('spawn-refresh').addEventListener('click', async () => {
+  try {
+    await loadSpawnList();
+    await loadSmartTerrains();
+    await loadSpawnObjects();
+    draw();
+  } catch (error) {
+    toast(`Спавны не обновлены: ${error.message}`);
+  }
+});
 
 for (const id of ['show-level-bg', 'show-global-map', 'show-map-minimaps',
-  'show-underground', 'show-smart-terrains', 'show-respawners', 'show-spawn-objects',
-  'spawn-stalkers', 'spawn-monsters', 'spawn-items', 'spawn-zones',
+  'show-underground', 'show-game-graph', 'show-level-labels', 'show-smart-labels',
+  'show-spawn-labels', 'show-smart-terrains', 'show-respawners', 'show-spawn-objects',
+  'spawn-stalkers', 'spawn-monsters', 'spawn-outfits', 'spawn-weapons',
+  'spawn-ammo', 'spawn-artifacts', 'spawn-items', 'spawn-zones',
   'spawn-restrictors', 'spawn-transitions', 'spawn-props', 'spawn-lights',
   'spawn-vehicles', 'spawn-other', 'bg-opacity', 'edge-width',
   'vertex-size', 'path-width', 'label-size', 'ai-node-size', 'respawn-size',
@@ -3842,11 +4207,10 @@ loadStyle();
 
 const TOOLTIPS = {
   'view-all': 'Сетка всех уровней: внутри ячейки — гейм-граф уровня, между уровнями — переходы стрелками',
-  'view-map': 'Все уровни на глобальной карте игры по global_rect/bound_rect из game_maps_single.ltx',
-  'view-level': 'Подробная карта одного уровня: вершины, рёбра, переходы, имена граф-поинтов',
+  'view-map': 'Общая карта: уровни, переходы, ST, респавнеры и спавн-объекты',
+  'view-level': 'Подробный просмотр одного уровня: граф, spawn-объекты, миникарта и AI-сетка',
   'view-world': 'Топология: только уровни и направленные связи между ними',
-  'view-ai': 'AI-сетка уровня: ноды, линки, регионы cross table; красные — one-way',
-  'level-select': 'Выбор уровня для подробной карты и AI-сетки',
+  'level-select': 'Выбор уровня для подробного просмотра',
   fit: 'Вписать текущий вид в экран',
   'show-vertices': 'Показывать вершины гейм-графа',
   'show-edges': 'Показывать рёбра гейм-графа',
@@ -3854,6 +4218,12 @@ const TOOLTIPS = {
   'show-transitions': 'Показывать переходные вершины и вершины с межлевельными связями',
   'show-oneway': 'Подсвечивать односторонние рёбра оранжевым',
   'show-names': 'Показывать имена граф-поинтов и подписи переходов',
+  'show-game-graph': 'Показывать гейм-граф в режимах общей карты и подробного просмотра',
+  'show-level-labels': 'Показывать подписи уровней на общей карте',
+  'show-smart-labels': 'Показывать названия смарт-террейнов; тип определяется цветом',
+  'show-spawn-labels': 'Показывать названия спавн-объектов',
+  'show-ai-layer': 'Показывать AI-сетку выбранного уровня',
+  'ai-status': 'Состояние AI-сетки выбранного уровня',
   'preset-select': 'Пресеты terrain-масок из config/creatures/*.ltx',
   'mask-input': 'Маски через ; . 255 = wildcard, 0 = конкретное значение',
   'apply-mask': 'Применить маску: неподходящие вершины тускнеют',
@@ -3895,7 +4265,11 @@ const TOOLTIPS = {
   'show-spawn-objects': 'Показывать объекты из all.spawn / olr.spawn / level.spawn',
   'spawn-stalkers': 'Показывать спавн-объекты сталкеров',
   'spawn-monsters': 'Показывать спавн-объекты монстров',
-  'spawn-items': 'Показывать предметы',
+  'spawn-outfits': 'Показывать костюмы',
+  'spawn-weapons': 'Показывать оружие',
+  'spawn-ammo': 'Показывать патроны',
+  'spawn-artifacts': 'Показывать артефакты',
+  'spawn-items': 'Показывать прочие предметы',
   'spawn-zones': 'Показывать аномалии и зоны',
   'spawn-restrictors': 'Показывать space restrictor',
   'spawn-transitions': 'Показывать level_changer',
@@ -3904,6 +4278,8 @@ const TOOLTIPS = {
   'spawn-vehicles': 'Показывать технику',
   'spawn-other': 'Показывать прочие объекты',
   'spawn-size': 'Размер маркеров спавн-объектов',
+  'spawn-select': 'Выбор файла глобального спавна из gamedata/spawns',
+  'spawn-refresh': 'Перечитать список файлов спавна',
   'gamedata-input': 'Путь к OLR/gamedata или корню воркспейса',
   'gamedata-apply': 'Перечитать game.graph, конфиги и текстуры из выбранной gamedata',
   'reset-style': 'Сбросить размеры и фон к значениям по умолчанию',
