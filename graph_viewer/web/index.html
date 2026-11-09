@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OLR Graph Viewer</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<canvas id="canvas"></canvas>
+
+<aside id="sidebar">
+  <header class="brand">
+    <div class="brand-title">OLR Graph Viewer</div>
+    <div class="brand-sub" id="meta-line">загрузка…</div>
+  </header>
+
+  <section class="panel">
+    <div class="panel-title">Вид</div>    <div class="tab-grid">
+      <button id="view-all" class="tab" title="Сетка всех уровней: внутри ячейки — гейм-граф уровня, между уровнями — переходы стрелками">Все графы</button>
+      <button id="view-map" class="tab" title="Все уровни на глобальной карте игры: global_rect/bound_rect из game_maps_single.ltx">Карта мира</button>
+      <button id="view-level" class="tab active" title="Подробная карта одного уровня: вершины, рёбра, переходы, имена">Гейм-граф</button>
+      <button id="view-world" class="tab" title="Топология: только уровни и направленные связи между ними">Карта уровней</button>
+      <button id="view-ai" class="tab" title="AI-сетка уровня: ноды, линки, регионы cross table">AI-сетка</button>
+    </div>
+    <div class="hint">
+      «Карта мира» — уровни на глобальной карте по global_rect.
+      «Все графы» — сетка; «Гейм-граф» — один уровень; «AI-сетка» — шаги/линки.
+    </div>
+    <div class="row">
+      <select id="level-select" title="Уровень"></select>
+      <button id="fit" class="icon" title="Вписать в экран">⛶</button>
+    </div>
+    <div class="row small">
+      <label><input type="checkbox" id="show-vertices" checked> вершины</label>
+      <label><input type="checkbox" id="show-edges" checked> рёбра</label>
+    </div>
+    <div class="row small">
+      <label><input type="checkbox" id="show-restricted" checked> restricted</label>
+      <label><input type="checkbox" id="show-transitions" checked> переходы</label>
+    </div>
+    <div class="row small">
+      <label><input type="checkbox" id="show-oneway" checked> one-way</label>
+      <label><input type="checkbox" id="show-names" checked> имена</label>
+    </div>
+  </section>
+
+  <details class="panel help">
+    <summary>Справка: что смотреть и как читать</summary>
+    <ul>
+      <li><b>Все графы</b> — все уровни в сетке; внутри ячейки — гейм-граф,
+        между уровнями — переходы стрелками. Клик по заголовку — открыть уровень.</li>
+      <li><b>Карта мира</b> — те же уровни, но на глобальной карте игры по
+        <code>bound_rect</code> и <code>global_rect</code>. Клик по подписи
+        уровня — открыть; колесо — масштаб, drag — панорама.</li>
+      <li><b>Гейм-граф</b> — один уровень: вершины, рёбра, restricted (красные),
+        переходы (бирюзовые), one-way (оранжевые), имена граф-поинтов.
+        На фоне — миникарта уровня.</li>
+      <li><b>AI-сетка</b> — ноды/линки AI-сетки. «Ноды» показывает стрелки
+        направлений как в SDK и автоматически приближает; красные линки —
+        односторонние.</li>
+      <li><b>Маска</b> — <code>255</code> это wildcard, <code>0</code> —
+        конкретное значение. Несколько масок через <code>;</code>.
+        Вершины, не проходящие по маске, тускнеют.</li>
+      <li><b>engine-режим</b> — если старт не проходит по маске, движок
+        отключает фильтрацию масок (задумка <code>m_start_is_accessible</code>).
+        Выключите для строгой проверки.</li>
+      <li><b>Симуляция</b> — старт/цель по клику или по ID; путь строится по
+        гейм-графу. При неудаче показываются restricted-фронт и односторонние
+        разрывы (<code>one-way cut</code>).</li>
+      <li><b>Скорость</b> — м/с для анимации; 20…3000, меняется на лету.</li>
+    </ul>
+  </details>
+
+  <section class="panel">
+    <div class="panel-title">Отрисовка</div>
+    <div class="row small">
+      <label title="Показывать миникарту уровня под графом. Отключите, если граф плохо виден.">
+        <input type="checkbox" id="show-level-bg"> фон-миникарта
+      </label>
+      <label title="Прозрачность фона-миникарты">прозрачность
+        <input id="bg-opacity" type="range" min="0" max="100" step="5" value="55">
+      </label>
+    </div>
+    <div class="style-row"><label>рёбра</label>
+      <input id="edge-width" type="range" min="0.3" max="3" step="0.1" value="1">
+      <span id="edge-width-value">1.0</span></div>
+    <div class="style-row"><label>вершины</label>
+      <input id="vertex-size" type="range" min="0.5" max="2.5" step="0.1" value="1">
+      <span id="vertex-size-value">1.0</span></div>
+    <div class="style-row"><label>путь</label>
+      <input id="path-width" type="range" min="1" max="6" step="0.2" value="2.4">
+      <span id="path-width-value">2.4</span></div>
+    <div class="style-row"><label>подписи</label>
+      <input id="label-size" type="range" min="8" max="16" step="1" value="10">
+      <span id="label-size-value">10</span></div>
+    <div class="style-row"><label>стрелки AI</label>
+      <input id="ai-node-size" type="range" min="0.3" max="1.5" step="0.05" value="0.65">
+      <span id="ai-node-size-value">0.65</span></div>
+    <div class="row">
+      <button id="reset-style" title="Вернуть размеры и фоны к значениям по умолчанию">Сбросить вид</button>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-title">Маска существа</div>
+    <select id="preset-select" title="Пресеты из terrain-секций"></select>
+    <input id="mask-input" type="text" spellcheck="false"
+           placeholder="255,0,255,255; 6,1,255,255">
+    <div class="row">
+      <button id="apply-mask" class="primary">Применить</button>
+      <span id="mask-status" class="small muted"></span>
+    </div>
+    <div class="hint">
+      <code>255</code> — wildcard, <code>0</code> — литерал.
+      Несколько масок через <code>;</code>.
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-title">Симуляция</div>
+    <div class="row small">
+      <button id="btn-start">Старт</button>
+      <button id="btn-target">Цель</button>
+    </div>
+    <div class="kv"><span>start</span><b id="start-label">—</b></div>
+    <div class="kv"><span>target</span><b id="target-label">—</b></div>
+    <div class="row">
+      <input id="vertex-input" type="text" spellcheck="false" placeholder="ID вершины"
+             style="flex:1; min-width:70px">
+      <button id="btn-goto" title="Перейти к вершине">↦</button>
+      <button id="btn-set-start-id" title="Сделать стартом">S</button>
+      <button id="btn-set-target-id" title="Сделать целью">T</button>
+    </div>
+    <div class="row">
+      <button id="btn-run" class="primary">Построить путь</button>
+      <button id="btn-reach">Достижимость</button>
+    </div>
+    <div class="row">
+      <button id="btn-clear">Сбросить</button>
+      <label class="small" title="Если старт не проходит по маске, движок отключает фильтрацию (задумка m_start_is_accessible). Выключите для строгой проверки масок.">
+        <input type="checkbox" id="engine-mode" checked> engine-режим</label>
+    </div>
+    <div class="hint">
+      <b>engine-режим</b>: если стартовая вершина не проходит по маске,
+      движок отключает фильтрацию масок целиком, чтобы объект не застрял.
+      Выключите — будет строгая проверка каждой вершины.
+    </div>
+    <div class="row">
+      <button id="btn-animate" disabled>Анимация</button>
+      <label class="small">скорость <input id="anim-speed" type="range"
+        min="20" max="3000" value="600"> <span id="anim-speed-value">600</span> м/с</label>
+    </div>
+    <div id="result" class="result muted">Выберите старт и цель на карте.</div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-title">AI-сетка уровня</div>
+    <div class="row">
+      <button id="ai-load" class="primary">Загрузить AI-сетку</button>
+      <span id="ai-status" class="small muted">не загружена</span>
+    </div>
+    <div class="row small">
+      <label><input type="checkbox" id="ai-region" checked> цвет регионов</label>
+      <label><input type="checkbox" id="ai-nodes"> ноды</label>
+    </div>
+    <div class="row small">
+      <label><input type="checkbox" id="ai-links" checked> линки</label>
+      <label><input type="checkbox" id="ai-oneway" checked> one-way</label>
+      <label><input type="checkbox" id="ai-graph" checked> граф</label>
+    </div>
+    <div class="hint">
+      При увеличении показываются ноды и линки. Красные — односторонние.
+      Цвет фона — регион граф-поинта (cross table).
+      Ноды видны при масштабе &gt; 3.5×; включение «ноды» само приближает до 22×.
+    </div>
+  </section>
+
+  <section class="panel grow">
+    <div class="panel-title">Инспектор</div>
+    <div id="inspector" class="inspector muted">Кликните по вершине.</div>
+  </section>
+
+  <footer class="legend">
+    <span><i class="dot normal"></i>обычная</span>
+    <span><i class="dot restricted"></i>restricted</span>
+    <span><i class="dot transition"></i>переход</span>
+    <span><i class="dot start"></i>старт</span>
+    <span><i class="dot target"></i>цель</span>
+    <span><i class="line path"></i>путь</span>
+    <span><i class="line oneway"></i>one-way</span>
+  </footer>
+</aside>
+
+<div id="tooltip" class="tooltip"></div>
+<div id="toast" class="toast"></div>
+<div id="loading" class="loading hidden"><div class="spinner"></div><span id="loading-text">Загрузка…</span></div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

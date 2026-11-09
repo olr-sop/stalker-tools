@@ -1,0 +1,349 @@
+"""HTTP server for the OLR graph viewer.
+
+The server is intentionally stdlib-only: no Flask, no external dependencies.
+It serves the static UI from ``web/`` and a small read-only JSON API.
+"""
+from __future__ import annotations
+
+import json
+import mimetypes
+import threading
+from dataclasses import dataclass
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import unquote, urlparse
+
+from core.dds import dds_to_png, dds_to_png_auto
+from core.game_graph import (
+    GameGraph,
+    read_game_graph,
+    read_level_ai_header,
+    read_level_gct_header,
+    read_spawn_graph_points,
+)
+from core.game_maps import read_level_maps
+from core.paths import GamePaths, WEB_DIR
+from core.presets import read_terrain_presets
+
+
+@dataclass
+class LevelInfo:
+    id: int
+    name: str
+    section: str
+    vertices: int
+    ai_nodes: int | None
+    gct_nodes: int | None
+    has_spawn: bool
+
+
+class ViewerState:
+    def __init__(self, paths: GamePaths):
+        self.paths = paths
+        self.graph: GameGraph = read_game_graph(paths.game_graph)
+        self._graph_json: dict | None = None
+        self._meta: dict | None = None
+        self._presets: list[dict] | None = None
+        self._spawn_cache: dict[str, dict] = {}
+        self._level_files: dict[str, dict] = {}
+        self._maps: dict | None = None
+        self._textures: dict[tuple[str, str | None], bytes] = {}
+        self._lock = threading.Lock()
+
+    # ------------------------------------------------------------------ levels
+    def level_by_name(self, name: str):
+        for level in self.graph.levels.values():
+            if level.name == name:
+                return level
+        return None
+
+    def level_files(self, name: str) -> dict:
+        if name in self._level_files:
+            return self._level_files[name]
+        level = self.level_by_name(name)
+        if level is None:
+            raise KeyError(name)
+        ai = self.paths.level_ai(name)
+        gct = self.paths.level_gct(name)
+        spawn = self.paths.level_spawn(name)
+        result: dict[str, Any] = {
+            "name": name,
+            "ai": ai.is_file(),
+            "gct": gct.is_file(),
+            "spawn": spawn.is_file(),
+            "ai_nodes": None,
+            "gct_nodes": None,
+            "ai_box": None,
+        }
+        try:
+            if ai.is_file():
+                header = read_level_ai_header(ai)
+                result["ai_nodes"] = header.count
+                result["ai_box"] = {
+                    "min": list(header.min),
+                    "max": list(header.max),
+                    "cell_size": header.cell_size,
+                    "size_y": header.size_y,
+                    "row_length": header.row_length,
+                    "column_length": header.column_length,
+                }
+        except Exception as exc:  # noqa: BLE001
+            result["ai_error"] = str(exc)
+        try:
+            if gct.is_file():
+                result["gct_nodes"] = read_level_gct_header(gct).node_count
+        except Exception as exc:  # noqa: BLE001
+            result["gct_error"] = str(exc)
+        self._level_files[name] = result
+        return result
+
+    def meta(self) -> dict:
+        if self._meta is not None:
+            return self._meta
+        levels = []
+        for level in sorted(self.graph.levels.values(), key=lambda item: item.id):
+            files = self.level_files(level.name)
+            levels.append({
+                "id": level.id,
+                "name": level.name,
+                "section": level.section,
+                "vertices": sum(1 for v in self.graph.vertices if v.level_id == level.id),
+                "ai": files["ai"],
+                "gct": files["gct"],
+                "spawn": files["spawn"],
+                "ai_nodes": files["ai_nodes"],
+                "gct_nodes": files["gct_nodes"],
+                "ai_box": files["ai_box"],
+            })
+        self._meta = {
+            "gamedata": str(self.paths.gamedata),
+            "game_graph": str(self.paths.game_graph),
+            "graph_version": self.graph.version,
+            "graph_size": self.graph.size,
+            "graph_sha256": self.graph.sha256,
+            "vertex_count": len(self.graph.vertices),
+            "edge_count": sum(len(v.edges) for v in self.graph.vertices),
+            "levels": levels,
+            "level_stats": self.graph.level_stats(),
+            "level_links": self.graph.level_links(),
+            "one_way": len(self.graph.one_way_edges()),
+        }
+        return self._meta
+
+    def graph_json(self) -> dict:
+        if self._graph_json is None:
+            self._graph_json = self.graph.to_json()
+        return self._graph_json
+
+    def presets(self) -> list[dict]:
+        if self._presets is None:
+            self._presets = read_terrain_presets(self.paths)
+        return self._presets
+
+    def maps(self) -> dict:
+        if self._maps is None:
+            names = [level.name for level in self.graph.levels.values()]
+            self._maps = read_level_maps(self.paths, names)
+        return self._maps
+
+    def texture(self, kind: str, level_name: str | None = None) -> bytes:
+        key = (kind, level_name)
+        cached = self._textures.get(key)
+        if cached is not None:
+            return cached
+        if kind == "global_map":
+            path = self.paths.global_map_texture
+            if path is None:
+                raise FileNotFoundError("global map texture not found")
+            data = dds_to_png(path, scale=2)
+        elif kind == "ai_arrows":
+            path = self.paths.ai_arrows_texture
+            if path is None:
+                raise FileNotFoundError("AI arrows texture not found")
+            data = dds_to_png(path)
+        elif kind == "level":
+            if not level_name:
+                raise ValueError("level name is required")
+            placement = self.maps().get("levels", {}).get(level_name, {})
+            relative = placement.get("texture") or placement.get("texture_mini")
+            path = self.paths.texture_file(relative)
+            if path is None:
+                raise FileNotFoundError(f"level texture not found for {level_name}")
+            data = dds_to_png_auto(path, max_side=1024)
+        else:
+            raise KeyError(kind)
+        self._textures[key] = data
+        return data
+
+    # ------------------------------------------------------------------ spawn
+    def spawn_points(self, name: str) -> dict:
+        if name in self._spawn_cache:
+            return self._spawn_cache[name]
+        level = self.level_by_name(name)
+        if level is None:
+            raise KeyError(name)
+        spawn = self.paths.level_spawn(name)
+        if not spawn.is_file():
+            result = {"level": name, "points": [], "error": "level.spawn not found"}
+            self._spawn_cache[name] = result
+            return result
+        bbox = None
+        ai = self.paths.level_ai(name)
+        if ai.is_file():
+            try:
+                header = read_level_ai_header(ai)
+                bbox = (header.min, header.max)
+            except Exception:  # noqa: BLE001
+                bbox = None
+        raw_points = read_spawn_graph_points(spawn, bbox)
+        vertices = [vertex for vertex in self.graph.vertices if vertex.level_id == level.id]
+        points = []
+        for item in raw_points:
+            x, y, z = item["pos"]
+            best = None
+            best_distance = 1.0e9
+            for vertex in vertices:
+                vx, vy, vz = vertex.local
+                distance = (vx - x) ** 2 + (vz - z) ** 2
+                if distance < best_distance:
+                    best_distance = distance
+                    best = vertex
+            entry = {
+                "name": item["name"],
+                "pos": item["pos"],
+                "vertex": best.id if best is not None and best_distance <= 25.0 else None,
+                "distance": round(best_distance ** 0.5, 3) if best is not None else None,
+            }
+            points.append(entry)
+        result = {"level": name, "points": points}
+        self._spawn_cache[name] = result
+        return result
+
+    # ------------------------------------------------------------------ raw files
+    def level_file(self, name: str, kind: str) -> Path:
+        if self.level_by_name(name) is None:
+            raise KeyError(name)
+        mapping = {
+            "ai": self.paths.level_ai(name),
+            "gct": self.paths.level_gct(name),
+            "spawn": self.paths.level_spawn(name),
+        }
+        if kind not in mapping:
+            raise KeyError(kind)
+        path = mapping[kind]
+        if not path.is_file():
+            raise FileNotFoundError(path)
+        return path
+
+
+class ViewerHandler(BaseHTTPRequestHandler):
+    server_version = "OLRGraphViewer/1.0"
+    state: ViewerState
+
+    def log_message(self, fmt: str, *args) -> None:  # noqa: D401
+        # Keep the console readable; uncomment for debugging.
+        return
+
+    # ------------------------------------------------------------------ helpers
+    def _send(self, status: int, data: bytes, content_type: str,
+              cache: str = "no-store") -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", cache)
+        self.end_headers()
+        try:
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def _json(self, payload: Any, status: int = HTTPStatus.OK) -> None:
+        data = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        self._send(status, data, "application/json; charset=utf-8")
+
+    def _error(self, status: int, message: str) -> None:
+        self._json({"error": message}, status)
+
+    def _file(self, path: Path, content_type: str | None = None) -> None:
+        try:
+            data = path.read_bytes()
+        except OSError as exc:
+            self._error(HTTPStatus.INTERNAL_SERVER_ERROR, str(exc))
+            return
+        if content_type is None:
+            content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        self._send(HTTPStatus.OK, data, content_type)
+
+    # ------------------------------------------------------------------ routing
+    def do_GET(self) -> None:  # noqa: N802
+        parsed = urlparse(self.path)
+        path = unquote(parsed.path)
+        try:
+            if path == "/" or path == "/index.html":
+                self._file(WEB_DIR / "index.html", "text/html; charset=utf-8")
+                return
+            if path.startswith("/static/"):
+                relative = path[len("/static/"):]
+                target = (WEB_DIR / relative).resolve()
+                if not target.is_relative_to(WEB_DIR.resolve()) or not target.is_file():
+                    self._error(HTTPStatus.NOT_FOUND, "not found")
+                    return
+                self._file(target)
+                return
+            if path == "/favicon.ico":
+                self._send(HTTPStatus.NO_CONTENT, b"", "image/x-icon")
+                return
+            if path == "/api/meta":
+                self._json(self.state.meta())
+                return
+            if path == "/api/game_graph":
+                self._json(self.state.graph_json())
+                return
+            if path == "/api/presets":
+                self._json({"presets": self.state.presets()})
+                return
+            if path == "/api/maps":
+                self._json(self.state.maps())
+                return
+            if path == "/api/textures/global_map":
+                self._send(HTTPStatus.OK, self.state.texture("global_map"),
+                           "image/png", "public, max-age=3600")
+                return
+            if path == "/api/textures/ai_arrows":
+                self._send(HTTPStatus.OK, self.state.texture("ai_arrows"),
+                           "image/png", "public, max-age=3600")
+                return
+            if path.startswith("/api/textures/level/"):
+                name = path[len("/api/textures/level/"):]
+                self._send(HTTPStatus.OK, self.state.texture("level", name),
+                           "image/png", "public, max-age=3600")
+                return
+            if path.startswith("/api/spawn/"):
+                name = path[len("/api/spawn/"):]
+                self._json(self.state.spawn_points(name))
+                return
+            if path.startswith("/api/level/"):
+                rest = path[len("/api/level/"):].split("/")
+                if len(rest) != 2:
+                    self._error(HTTPStatus.BAD_REQUEST, "bad level path")
+                    return
+                name, kind = rest
+                target = self.state.level_file(name, kind)
+                self._file(target, "application/octet-stream")
+                return
+            self._error(HTTPStatus.NOT_FOUND, "not found")
+        except KeyError as exc:
+            self._error(HTTPStatus.NOT_FOUND, f"not found: {exc}")
+        except FileNotFoundError as exc:
+            self._error(HTTPStatus.NOT_FOUND, str(exc))
+        except Exception as exc:  # noqa: BLE001
+            self._error(HTTPStatus.INTERNAL_SERVER_ERROR, f"{type(exc).__name__}: {exc}")
+
+
+def build_server(paths: GamePaths, host: str, port: int) -> ThreadingHTTPServer:
+    state = ViewerState(paths)
+    handler = type("BoundViewerHandler", (ViewerHandler,), {"state": state})
+    server = ThreadingHTTPServer((host, port), handler)
+    return server

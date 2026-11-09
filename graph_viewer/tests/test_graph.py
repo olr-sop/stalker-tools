@@ -1,0 +1,111 @@
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+TOOL_DIR = Path(__file__).resolve().parents[1]
+TOOLS_DIR = TOOL_DIR.parent
+for path in (TOOL_DIR, TOOLS_DIR):
+    if str(path) not in sys.path:
+        sys.path.insert(0, str(path))
+
+from core.game_graph import (  # noqa: E402
+    read_game_graph,
+    read_level_ai_header,
+    read_level_gct_header,
+    read_spawn_graph_points,
+)
+from core.game_maps import read_level_maps  # noqa: E402
+from core.paths import GamePaths  # noqa: E402
+from core.presets import read_terrain_presets  # noqa: E402
+from core.dds import decode_dds, dds_to_png  # noqa: E402
+
+
+class GraphParsingTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        try:
+            cls.paths = GamePaths.discover()
+        except ValueError:
+            raise unittest.SkipTest("OLR gamedata not found")
+        cls.graph = read_game_graph(cls.paths.game_graph)
+
+    def test_game_graph_totals(self):
+        self.assertEqual(len(self.graph.vertices), 3111)
+        self.assertEqual(sum(len(v.edges) for v in self.graph.vertices), 8381)
+        self.assertEqual(len(self.graph.levels), 18)
+
+    def test_known_vertices(self):
+        start = self.graph.vertices[2832]
+        target = self.graph.vertices[2570]
+        self.assertEqual(start.level_id, 15)
+        self.assertEqual(target.level_id, 13)
+        self.assertEqual(target.types, (10, 0, 0, 0))
+        self.assertEqual(start.types, (14, 0, 0, 0))
+
+    def test_military_one_way_edge(self):
+        self.assertIn(2334, [target for target, _ in self.graph.vertices[2268].edges])
+        self.assertNotIn(2268, [target for target, _ in self.graph.vertices[2334].edges])
+        self.assertIn((2268, 2334), self.graph.one_way_edges())
+
+    def test_level_10_files(self):
+        header = read_level_ai_header(self.paths.level_ai("l09_military"))
+        self.assertEqual(header.count, 395055)
+        self.assertEqual(header.row_length, 728)
+        gct = read_level_gct_header(self.paths.level_gct("l09_military"))
+        self.assertEqual(gct.node_count, 395055)
+
+    def test_spawn_names(self):
+        header = read_level_ai_header(self.paths.level_ai("l09_military"))
+        points = read_spawn_graph_points(
+            self.paths.level_spawn("l09_military"), (header.min, header.max)
+        )
+        self.assertEqual(len(points), 300)
+        by_name = {point["name"]: point for point in points}
+        self.assertIn("mil_graph_point_0001", by_name)
+        self.assertIn("jnm", by_name)
+        self.assertIn("mil_graph_point_00e8", by_name)
+
+    def test_terrain_presets(self):
+        presets = {item["id"]: item for item in read_terrain_presets(self.paths)}
+        self.assertIn("flesh_terrain", presets)
+        self.assertEqual(presets["flesh_terrain"]["masks"], [[255, 0, 255, 255]])
+        self.assertIn("rat_terrain", presets)
+        self.assertEqual(
+            presets["rat_terrain"]["masks"],
+            [[255, 0, 255, 255], [6, 1, 255, 255]],
+        )
+        self.assertIn("all-255", presets)
+
+    def test_map_placements(self):
+        names = [level.name for level in self.graph.levels.values()]
+        maps = read_level_maps(self.paths, names)
+        self.assertEqual(maps["global_map"]["bound_rect"], [0.0, 0.0, 1024.0, 2048.0])
+        military = maps["levels"]["l09_military"]
+        self.assertTrue(military["placed"])
+        self.assertEqual(military["global_rect"], [550.0, 900.0, 685.0, 1054.0])
+        self.assertTrue(military["texture"].endswith("military"))
+        indoor = [item for item in maps["levels"].values() if not item["placed"]]
+        self.assertEqual(len(indoor), 3)
+        self.assertEqual(
+            {item["indoor_parent"] for item in indoor},
+            {"l04_darkvalley", "l10_radar", "l14_stancia"},
+        )
+
+    def test_dds_textures(self):
+        arrows = self.paths.ai_arrows_texture
+        if arrows is None:
+            self.skipTest("texture dump not found")
+        image = decode_dds(arrows)
+        self.assertEqual((image.width, image.height, image.fourcc), (256, 256, "DXT1"))
+        self.assertTrue(dds_to_png(arrows).startswith(b"\x89PNG\r\n\x1a\n"))
+        level = self.paths.texture_file("ui/pda/map/military")
+        if level is not None:
+            decoded = decode_dds(level)
+            self.assertEqual((decoded.width, decoded.height), (1024, 1024))
+            self.assertIn(decoded.fourcc, {"DXT3", "DXT5"})
+
+
+if __name__ == "__main__":
+    unittest.main()

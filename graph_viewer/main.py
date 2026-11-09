@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""OLR graph viewer.
+
+Starts a small local HTTP server and opens the visualizer in a browser.
+No third-party dependencies.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+import threading
+import webbrowser
+from pathlib import Path
+
+TOOL_DIR = Path(__file__).resolve().parent
+TOOLS_DIR = TOOL_DIR.parent
+for path in (TOOL_DIR, TOOLS_DIR):
+    if str(path) not in sys.path:
+        sys.path.insert(0, str(path))
+
+from core.paths import GamePaths  # noqa: E402
+from server import build_server  # noqa: E402
+from shared.settings import (  # noqa: E402
+    coerce_gamedata,
+    load_settings,
+    nearest_workspace,
+    save_settings,
+)
+
+SETTINGS_PATH = TOOL_DIR / "settings.json"
+
+
+def _reconfigure_stdout() -> None:
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _valid_gamedata(value: str | Path) -> Path | None:
+    """Accept gamedata itself, a workspace root, or a parent of gamedata."""
+    return coerce_gamedata(value)
+
+
+def _prompt_gamedata(initial: Path) -> Path | None:
+    """Show a folder picker, re-asking until a valid gamedata is selected."""
+    try:
+        import tkinter as tk
+        from tkinter import filedialog, messagebox
+    except Exception:  # noqa: BLE001
+        tk = None
+
+    if tk is not None:
+        root = tk.Tk()
+        root.withdraw()
+        try:
+            messagebox.showinfo(
+                "OLR Graph Viewer",
+                "Укажите папку gamedata OLR.\n\n"
+                "В ней должны быть config/system.ltx и scripts.\n"
+                "Можно выбрать корень воркспейса — программа найдёт OLR/gamedata.",
+                parent=root,
+            )
+            current = initial
+            while True:
+                selected = filedialog.askdirectory(
+                    parent=root,
+                    title="Папка gamedata OLR",
+                    initialdir=str(current if current.exists() else nearest_workspace(TOOL_DIR)),
+                )
+                if not selected:
+                    return None
+                gamedata = _valid_gamedata(selected)
+                if gamedata is not None:
+                    return gamedata
+                messagebox.showerror(
+                    "OLR Graph Viewer",
+                    f"В папке нет config/system.ltx и scripts:\n{selected}\n\n"
+                    "Укажите gamedata или корень воркспейса с OLR/gamedata.",
+                    parent=root,
+                )
+                current = Path(selected)
+        finally:
+            root.destroy()
+
+    # Headless fallback.
+    print("Укажите папку gamedata (config/system.ltx + scripts).")
+    current = initial
+    while True:
+        try:
+            value = input(f"gamedata [{current}]: ").strip()
+        except EOFError:
+            return None
+        if not value:
+            value = str(current)
+        gamedata = _valid_gamedata(value)
+        if gamedata is not None:
+            return gamedata
+        print("Не найдены config/system.ltx и scripts. Попробуйте ещё раз.")
+
+
+def _resolve_gamedata(args: argparse.Namespace, settings: dict) -> Path | None:
+    if args.gamedata:
+        gamedata = _valid_gamedata(args.gamedata)
+        if gamedata is None:
+            print(f"error: not a gamedata folder: {args.gamedata}", file=sys.stderr)
+            return None
+        return gamedata
+
+    env_value = os.environ.get("OLR_GAMEDATA")
+    if env_value:
+        gamedata = _valid_gamedata(env_value)
+        if gamedata is not None:
+            return gamedata
+
+    saved_value = settings.get("gamedata")
+    if saved_value and not args.ask:
+        gamedata = _valid_gamedata(saved_value)
+        if gamedata is not None:
+            print("gamedata из settings.json: %s" % gamedata)
+            print("(чтобы выбрать другую — запустите с --ask)")
+            return gamedata
+        print("Сохранённая gamedata не найдена или не подходит — выберите заново.", file=sys.stderr)
+
+    initial = Path(saved_value) if saved_value else nearest_workspace(TOOL_DIR)
+    return _prompt_gamedata(initial)
+
+
+def main() -> int:
+    _reconfigure_stdout()
+    parser = argparse.ArgumentParser(description="OLR game graph / AI map viewer")
+    parser.add_argument("--gamedata", default=None,
+                        help="path to OLR/gamedata (also saved to settings.json)")
+    parser.add_argument("--ask", action="store_true",
+                        help="always show the gamedata selection dialog")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--no-browser", action="store_true")
+    args = parser.parse_args()
+
+    settings = load_settings(SETTINGS_PATH)
+    gamedata = _resolve_gamedata(args, settings)
+    if gamedata is None:
+        print("gamedata не выбрана", file=sys.stderr)
+        return 2
+
+    try:
+        paths = GamePaths.from_gamedata(gamedata)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+    settings["gamedata"] = str(gamedata)
+    if not save_settings(SETTINGS_PATH, settings):
+        print(f"warning: could not save {SETTINGS_PATH}", file=sys.stderr)
+    else:
+        print(f"settings: {SETTINGS_PATH}")
+
+    server = build_server(paths, args.host, args.port)
+    url = f"http://{args.host}:{args.port}/"
+    print(f"gamedata: {paths.gamedata}")
+    print(f"game.graph: {paths.game_graph}")
+    print(f"viewer: {url}")
+    print("Ctrl+C to stop.")
+    if not args.no_browser:
+        threading.Timer(0.4, lambda: webbrowser.open(url)).start()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
