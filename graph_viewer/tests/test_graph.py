@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -25,6 +27,7 @@ from core.smart_terrain import (  # noqa: E402
     read_spawn_respawners,
     read_spawn_smart_terrains,
 )
+from core.texture_cache import TextureCache, sha256_file  # noqa: E402
 
 
 class GraphParsingTest(unittest.TestCase):
@@ -105,6 +108,31 @@ class GraphParsingTest(unittest.TestCase):
         self.assertTrue(all(item["vertex"] is not None
                             for item in payload["smart_terrains"]))
         self.assertTrue(all(item["spawns"] for item in payload["respawners"]))
+
+    def test_texture_cache_hash_replacement(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "source.dds"
+            source.write_bytes(b"DDS version one")
+            cache = TextureCache(root / "cache")
+            first = cache.get("level:test", source,
+                              lambda path: b"PNG one", name="level_test")
+            self.assertEqual(first, b"PNG one")
+            manifest = json.loads((root / "cache" / "manifest.json").read_text(encoding="utf-8"))
+            entry = manifest["entries"]["level:test"]
+            self.assertEqual(entry["sha256"], sha256_file(source))
+            output = root / "cache" / entry["png"]
+            self.assertTrue(output.is_file())
+
+            source.write_bytes(b"DDS version two")
+            second = cache.get("level:test", source,
+                               lambda path: b"PNG two", name="level_test")
+            self.assertEqual(second, b"PNG two")
+            updated = json.loads((root / "cache" / "manifest.json").read_text(encoding="utf-8"))
+            new_entry = updated["entries"]["level:test"]
+            self.assertNotEqual(new_entry["png"], entry["png"])
+            self.assertFalse(output.exists())
+            self.assertTrue((root / "cache" / new_entry["png"]).is_file())
 
     def test_terrain_presets(self):
         presets = {item["id"]: item for item in read_terrain_presets(self.paths)}

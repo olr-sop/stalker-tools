@@ -24,7 +24,7 @@ from core.game_graph import (
     read_spawn_graph_points,
 )
 from core.game_maps import read_level_maps
-from core.paths import GamePaths, WEB_DIR
+from core.paths import TOOL_DIR, GamePaths, WEB_DIR
 from core.presets import read_terrain_presets
 from core.smart_terrain import (
     first_section,
@@ -34,6 +34,10 @@ from core.smart_terrain import (
     read_spawn_respawners,
     read_spawn_smart_terrains,
 )
+from core.texture_cache import TextureCache, sha256_file
+from shared.settings import load_settings, save_settings
+
+SETTINGS_PATH = TOOL_DIR / "settings.json"
 
 
 @dataclass
@@ -48,7 +52,7 @@ class LevelInfo:
 
 
 class ViewerState:
-    def __init__(self, paths: GamePaths):
+    def __init__(self, paths: GamePaths, cache_dir: str | Path | None = None):
         self.paths = paths
         self.graph: GameGraph = read_game_graph(paths.game_graph)
         self._graph_json: dict | None = None
@@ -58,8 +62,30 @@ class ViewerState:
         self._level_files: dict[str, dict] = {}
         self._maps: dict | None = None
         self._smart_terrains: dict | None = None
-        self._textures: dict[tuple[str, str | None], bytes] = {}
+        self._textures: dict[tuple[str, str | None], tuple[str, bytes]] = {}
+        self._texture_cache = TextureCache(cache_dir or (TOOL_DIR / "cache" / "textures"))
         self._lock = threading.Lock()
+
+    # ------------------------------------------------------------------ gamedata
+    def switch_gamedata(self, value: str) -> dict:
+        """Validate and load another gamedata without restarting the server."""
+        paths = GamePaths.from_gamedata(value)
+        graph = read_game_graph(paths.game_graph)
+        with self._lock:
+            self.paths = paths
+            self.graph = graph
+            self._graph_json = None
+            self._meta = None
+            self._presets = None
+            self._spawn_cache.clear()
+            self._level_files.clear()
+            self._maps = None
+            self._smart_terrains = None
+            self._textures.clear()
+        return {
+            "gamedata": str(paths.gamedata),
+            "meta": self.meta(),
+        }
 
     # ------------------------------------------------------------------ levels
     def level_by_name(self, name: str):
@@ -274,19 +300,18 @@ class ViewerState:
 
     def texture(self, kind: str, level_name: str | None = None) -> bytes:
         key = (kind, level_name)
-        cached = self._textures.get(key)
-        if cached is not None:
-            return cached
         if kind == "global_map":
             path = self.paths.global_map_texture
             if path is None:
                 raise FileNotFoundError("global map texture not found")
-            data = dds_to_png(path, scale=2)
+            converter = lambda source: dds_to_png(source, scale=2)  # noqa: E731
+            cache_name = "global_map"
         elif kind == "ai_arrows":
             path = self.paths.ai_arrows_texture
             if path is None:
                 raise FileNotFoundError("AI arrows texture not found")
-            data = dds_to_png(path)
+            converter = lambda source: dds_to_png(source)  # noqa: E731
+            cache_name = "ai_arrows"
         elif kind == "level":
             if not level_name:
                 raise ValueError("level name is required")
@@ -295,10 +320,22 @@ class ViewerState:
             path = self.paths.texture_file(relative)
             if path is None:
                 raise FileNotFoundError(f"level texture not found for {level_name}")
-            data = dds_to_png_auto(path, max_side=1024)
+            converter = lambda source: dds_to_png_auto(source, max_side=1024)  # noqa: E731
+            cache_name = f"level_{level_name}"
         else:
             raise KeyError(kind)
-        self._textures[key] = data
+
+        digest = sha256_file(path)
+        cached = self._textures.get(key)
+        if cached is not None and cached[0] == digest:
+            return cached[1]
+
+        cache_key = (
+            f"{self.paths.gamedata.resolve()}::{kind}::{level_name or ''}"
+        )
+        data = self._texture_cache.get(
+            cache_key, path, converter, digest=digest, name=cache_name)
+        self._textures[key] = (digest, data)
         return data
 
     # ------------------------------------------------------------------ spawn
@@ -431,21 +468,24 @@ class ViewerHandler(BaseHTTPRequestHandler):
             if path == "/api/maps":
                 self._json(self.state.maps())
                 return
+            if path == "/api/gamedata":
+                self._json({"gamedata": str(self.state.paths.gamedata)})
+                return
             if path == "/api/smart_terrains":
                 self._json(self.state.smart_terrains())
                 return
             if path == "/api/textures/global_map":
                 self._send(HTTPStatus.OK, self.state.texture("global_map"),
-                           "image/png", "public, max-age=3600")
+                           "image/png", "no-cache")
                 return
             if path == "/api/textures/ai_arrows":
                 self._send(HTTPStatus.OK, self.state.texture("ai_arrows"),
-                           "image/png", "public, max-age=3600")
+                           "image/png", "no-cache")
                 return
             if path.startswith("/api/textures/level/"):
                 name = path[len("/api/textures/level/"):]
                 self._send(HTTPStatus.OK, self.state.texture("level", name),
-                           "image/png", "public, max-age=3600")
+                           "image/png", "no-cache")
                 return
             if path.startswith("/api/spawn/"):
                 name = path[len("/api/spawn/"):]
@@ -465,6 +505,29 @@ class ViewerHandler(BaseHTTPRequestHandler):
             self._error(HTTPStatus.NOT_FOUND, f"not found: {exc}")
         except FileNotFoundError as exc:
             self._error(HTTPStatus.NOT_FOUND, str(exc))
+        except Exception as exc:  # noqa: BLE001
+            self._error(HTTPStatus.INTERNAL_SERVER_ERROR, f"{type(exc).__name__}: {exc}")
+
+    def do_POST(self) -> None:  # noqa: N802
+        parsed = urlparse(self.path)
+        path = unquote(parsed.path)
+        if path != "/api/gamedata":
+            self._error(HTTPStatus.NOT_FOUND, "not found")
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            raw = self.rfile.read(length) if length > 0 else b"{}"
+            payload = json.loads(raw.decode("utf-8") or "{}")
+            value = payload.get("path") if isinstance(payload, dict) else None
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError("path is required")
+            result = self.state.switch_gamedata(value.strip())
+            settings = load_settings(SETTINGS_PATH)
+            settings["gamedata"] = result["gamedata"]
+            result["saved"] = save_settings(SETTINGS_PATH, settings)
+            self._json(result)
+        except (ValueError, FileNotFoundError) as exc:
+            self._error(HTTPStatus.BAD_REQUEST, str(exc))
         except Exception as exc:  # noqa: BLE001
             self._error(HTTPStatus.INTERNAL_SERVER_ERROR, f"{type(exc).__name__}: {exc}")
 
