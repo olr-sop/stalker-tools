@@ -38,7 +38,7 @@
       <button id="view-map" class="tab active"
               title="Общая карта: уровни, переходы, ST, респавнеры и спавн-объекты">Общая карта</button>
       <button id="view-level" class="tab"
-              title="Подробный просмотр выбранного уровня: граф, спавн, AI-сетка">Просмотр уровня</button>
+              title="Подробный просмотр выбранного уровня: граф, ST, спавн, AI-сетка">Просмотр уровня</button>
       <button id="view-all" class="tab"
               title="Все уровни сеткой: внутри — гейм-граф, между — переходы">Все графы</button>
       <button id="view-world" class="tab"
@@ -58,75 +58,165 @@
     <div id="inspector" class="inspector muted">Кликните по вершине или объекту на карте.</div>
   </section>
 
-  <section class="panel" id="panel-level">
-    <div class="panel-title">Просмотр уровня</div>
-    <div class="row">
-      <select id="level-select" title="Выбранный уровень"></select>
-    </div>
+  <section class="panel" id="panel-layers">
+    <div class="panel-title" id="layers-title">Слои</div>
 
-    <div class="panel-title">Гейм-граф</div>
-    <div class="row small">
-      <label><input type="checkbox" id="show-vertices" checked> вершины</label>
-      <label><input type="checkbox" id="show-edges" checked> рёбра</label>
-      <label><input type="checkbox" id="show-restricted" checked> restricted</label>
-    </div>
-    <div class="row small">
-      <label><input type="checkbox" id="show-transitions" checked> переходы</label>
-      <label><input type="checkbox" id="show-oneway" checked> one-way</label>
-      <label><input type="checkbox" id="show-names" checked> подписи</label>
-    </div>
-    <div class="row small">
-      <label title="Показывать миникарту уровня под графом"><input type="checkbox" id="show-level-bg"> фон-миникарта</label>
-      <label title="Прозрачность фона">прозрачность
-        <input id="bg-opacity" type="range" min="0" max="100" step="5" value="55">
-      </label>
-    </div>
-    <div class="hint">Restricted остаются красными при любой маске; маска только приглушает остальные вершины.</div>
+    <details class="layer" id="layer-level" open>
+      <summary>Уровень</summary>
+      <div class="layer-body">
+        <div class="row">
+          <select id="level-select" title="Выбранный уровень"></select>
+        </div>
+        <div class="row small">
+          <label title="Показывать миникарту уровня под графом">
+            <input type="checkbox" id="show-level-bg" checked> миникарта
+          </label>
+        </div>
+        <div class="style-row"><label>прозрачность</label>
+          <input id="bg-opacity" type="range" min="0" max="100" step="5" value="55">
+          <span id="bg-opacity-value">55</span></div>
+      </div>
+    </details>
 
-    <div class="panel-title">AI-сетка уровня</div>
-    <div class="row small">
-      <label title="Показать AI-сетку выбранного уровня">
-        <input type="checkbox" id="show-ai-layer"> AI-сетка
-      </label>
-      <button id="ai-load" title="Перечитать level.ai и level.gct">Обновить</button>
-      <span id="ai-status" class="small muted">не загружена</span>
-    </div>
-    <div class="row small">
-      <label><input type="checkbox" id="ai-region" checked> регионы</label>
-      <label><input type="checkbox" id="ai-nodes"> ноды</label>
-      <label><input type="checkbox" id="ai-links" checked> линки</label>
-      <label><input type="checkbox" id="ai-oneway" checked> one-way</label>
-      <label><input type="checkbox" id="ai-graph" checked> граф поверх</label>
-    </div>
-    <div class="style-row"><label>стрелки AI</label>
-      <input id="ai-node-size" type="range" min="0.3" max="1.5" step="0.05" value="0.65">
-      <span id="ai-node-size-value">0.65</span></div>
-    <div class="hint">
-      AI-сетка рисуется только в подробном просмотре уровня. «Регионы» — cross table
-      (каждая нода AI-сетки привязана к ближайшему graph point из game.graph),
-      это не ресурсные блоки; регион влияет на AI-pathfinding и переходы
-      level graph ↔ game graph. «Ноды» приближает до 22×; красные линки — односторонние.
-    </div>
-  </section>
+    <details class="layer" id="layer-map" open>
+      <summary>Карта</summary>
+      <div class="layer-body">
+        <div class="row small">
+          <label title="Показывать глобальную карту мира">
+            <input type="checkbox" id="show-global-map" checked> глобальная карта
+          </label>
+          <label title="Накладывать подробные текстуры карт локаций">
+            <input type="checkbox" id="show-map-minimaps" checked> миникарты
+          </label>
+        </div>
+        <div class="row small">
+          <label title="Показывать indoor/подземные уровни отдельной колонкой">
+            <input type="checkbox" id="show-underground" checked> подземные
+          </label>
+          <label title="Показывать подписи уровней на общей карте">
+            <input type="checkbox" id="show-level-labels" checked> подписи уровней
+          </label>
+        </div>
+        <div class="hint">
+          Подземные уровни определяются по отсутствию корректного
+          <code>global_rect/placed</code> в <code>game_maps_single.ltx</code>.
+          Клик по подписи уровня открывает подробный просмотр.
+        </div>
+      </div>
+    </details>
 
-  <section class="panel" id="panel-map">
-    <div class="panel-title">Слои общей карты</div>
-    <div class="row small">
-      <label title="Показывать глобальную карту мира"><input type="checkbox" id="show-global-map" checked> глобальная карта</label>
-      <label title="Накладывать подробные текстуры карт локаций"><input type="checkbox" id="show-map-minimaps" checked> миникарты</label>
-      <label title="Показывать indoor/подземные уровни отдельной колонкой"><input type="checkbox" id="show-underground" checked> подземные</label>
-    </div>
-    <div class="row small">
-      <label><input type="checkbox" id="show-smart-terrains" checked> смарт-террейны</label>
-      <label><input type="checkbox" id="show-respawners"> респавнеры</label>
-    </div>
-    <div class="style-row"><label>респавнеры</label>
-      <input id="respawn-size" type="range" min="0.5" max="4" step="0.1" value="2">
-      <span id="respawn-size-value">2.0</span></div>
-    <div class="hint">
-      Подземные уровни определяются по отсутствию корректного global_rect/placed
-      в game_maps_single.ltx. Клик по подписи открывает подробный просмотр.
-    </div>
+    <details class="layer" id="layer-graph">
+      <summary>Гейм-граф <span class="layer-state" data-state-for="show-game-graph">выкл</span></summary>
+      <div class="layer-body">
+        <div class="row small">
+          <label title="Показывать гейм-граф в режимах общей карты и просмотра уровня">
+            <input type="checkbox" id="show-game-graph"> показывать
+          </label>
+        </div>
+        <div class="row small">
+          <label><input type="checkbox" id="show-vertices" checked> вершины</label>
+          <label><input type="checkbox" id="show-edges" checked> рёбра</label>
+          <label><input type="checkbox" id="show-restricted" checked> restricted</label>
+        </div>
+        <div class="row small">
+          <label><input type="checkbox" id="show-transitions" checked> переходы</label>
+          <label><input type="checkbox" id="show-oneway" checked> one-way</label>
+          <label><input type="checkbox" id="show-names"> подписи вершин</label>
+        </div>
+        <div class="hint">
+          Restricted остаются красными при любой маске. Маска только приглушает
+          остальные вершины. Подписи вершин и переходов выключены по умолчанию.
+        </div>
+      </div>
+    </details>
+
+    <details class="layer" id="layer-ai">
+      <summary>AI-сетка <span class="layer-state" data-state-for="show-ai-layer">выкл</span></summary>
+      <div class="layer-body">
+        <div class="row small">
+          <label title="Показать AI-сетку выбранного уровня">
+            <input type="checkbox" id="show-ai-layer"> показывать
+          </label>
+          <button id="ai-load" title="Перечитать level.ai и level.gct">Обновить</button>
+          <span id="ai-status" class="small muted">не загружена</span>
+        </div>
+        <div class="row small">
+          <label><input type="checkbox" id="ai-region" checked> регионы</label>
+          <label><input type="checkbox" id="ai-nodes"> ноды</label>
+          <label><input type="checkbox" id="ai-links" checked> линки</label>
+          <label><input type="checkbox" id="ai-oneway" checked> one-way</label>
+          <label><input type="checkbox" id="ai-graph" checked> граф поверх</label>
+        </div>
+        <div class="hint">
+          AI-сетка доступна только в подробном просмотре уровня. «Регионы» — cross table:
+          каждая нода привязана к ближайшему graph point из <code>game.graph</code>,
+          это не ресурсные блоки. «Ноды» приближает до 22×; красные линки — односторонние.
+        </div>
+      </div>
+    </details>
+
+    <details class="layer" id="layer-smart">
+      <summary>Смарт-террейны <span class="layer-state" data-state-for="show-smart-terrains">выкл</span></summary>
+      <div class="layer-body">
+        <div class="row small">
+          <label><input type="checkbox" id="show-smart-terrains"> показывать</label>
+          <label><input type="checkbox" id="show-smart-labels"> подписи</label>
+        </div>
+        <div class="hint">Тип ST определяется цветом и формой по легенде карты.</div>
+      </div>
+    </details>
+
+    <details class="layer" id="layer-respawn">
+      <summary>Респавнеры <span class="layer-state" data-state-for="show-respawners">выкл</span></summary>
+      <div class="layer-body">
+        <div class="row small">
+          <label><input type="checkbox" id="show-respawners"> показывать</label>
+          <label><input type="checkbox" id="show-respawn-labels"> подписи</label>
+        </div>
+      </div>
+    </details>
+
+    <details class="layer" id="layer-spawn">
+      <summary>Спавн-объекты <span class="layer-state" data-state-for="show-spawn-objects">выкл</span></summary>
+      <div class="layer-body">
+        <div class="row">
+          <select id="spawn-select" title="Какой глобальный спавн читать"></select>
+          <button id="spawn-refresh" title="Перечитать список спавнов">↻</button>
+        </div>
+        <div class="row small">
+          <label><input type="checkbox" id="show-spawn-objects"> показывать</label>
+          <label><input type="checkbox" id="show-spawn-labels"> подписи</label>
+          <span id="spawn-source" class="small muted"></span>
+        </div>
+        <div class="row small">
+          <label><input type="checkbox" id="spawn-stalkers" checked> сталкеры</label>
+          <label><input type="checkbox" id="spawn-monsters" checked> монстры</label>
+          <label><input type="checkbox" id="spawn-items"> предметы</label>
+        </div>
+        <div class="row small">
+          <label><input type="checkbox" id="spawn-outfits"> костюмы</label>
+          <label><input type="checkbox" id="spawn-weapons"> оружие</label>
+          <label><input type="checkbox" id="spawn-ammo"> патроны</label>
+          <label><input type="checkbox" id="spawn-artifacts"> артефакты</label>
+        </div>
+        <div class="row small">
+          <label><input type="checkbox" id="spawn-zones"> зоны</label>
+          <label><input type="checkbox" id="spawn-restrictors"> рестрикторы</label>
+          <label><input type="checkbox" id="spawn-transitions" checked> переходы</label>
+        </div>
+        <div class="row small">
+          <label><input type="checkbox" id="spawn-props"> декор</label>
+          <label><input type="checkbox" id="spawn-lights"> свет</label>
+          <label><input type="checkbox" id="spawn-vehicles"> техника</label>
+          <label><input type="checkbox" id="spawn-other"> прочее</label>
+        </div>
+        <div id="spawn-status" class="hint muted">загрузка…</div>
+        <div class="hint">
+          Спавны читаются из <code>gamedata/spawns/*.spawn</code>; если их несколько,
+          выберите нужный. Категории можно расширять по <code>$spawn</code>-путям секций.
+        </div>
+      </div>
+    </details>
   </section>
 
   <section class="panel" id="panel-simulation">
@@ -185,58 +275,8 @@
     </div>
   </section>
 
-  <section class="panel" id="panel-spawn">
-    <div class="panel-title">Спавн-объекты</div>
-    <div class="row">
-      <select id="spawn-select" title="Какой глобальный спавн читать"></select>
-      <button id="spawn-refresh" title="Перечитать список спавнов">↻</button>
-    </div>
-    <div class="row small">
-      <label><input type="checkbox" id="show-spawn-objects"> показывать</label>
-      <span id="spawn-source" class="small muted"></span>
-    </div>
-    <div class="row small">
-      <label><input type="checkbox" id="spawn-stalkers" checked> сталкеры</label>
-      <label><input type="checkbox" id="spawn-monsters" checked> монстры</label>
-      <label><input type="checkbox" id="spawn-items"> предметы</label>
-    </div>
-    <div class="row small">
-      <label><input type="checkbox" id="spawn-outfits"> костюмы</label>
-      <label><input type="checkbox" id="spawn-weapons"> оружие</label>
-      <label><input type="checkbox" id="spawn-ammo"> патроны</label>
-      <label><input type="checkbox" id="spawn-artifacts"> артефакты</label>
-    </div>
-    <div class="row small">
-      <label><input type="checkbox" id="spawn-zones"> зоны</label>
-      <label><input type="checkbox" id="spawn-restrictors"> рестрикторы</label>
-      <label><input type="checkbox" id="spawn-transitions" checked> переходы</label>
-    </div>
-    <div class="row small">
-      <label><input type="checkbox" id="spawn-props"> декор</label>
-      <label><input type="checkbox" id="spawn-lights"> свет</label>
-      <label><input type="checkbox" id="spawn-vehicles"> техника</label>
-      <label><input type="checkbox" id="spawn-other"> прочее</label>
-    </div>
-    <div class="style-row"><label>размер</label>
-      <input id="spawn-size" type="range" min="0.4" max="3" step="0.1" value="0.9">
-      <span id="spawn-size-value">0.9</span></div>
-    <div id="spawn-status" class="hint muted">загрузка…</div>
-    <div class="hint">
-      Спавны читаются из <code>gamedata/spawns/*.spawn</code>; если их несколько,
-      выберите нужный. Категории можно расширять по <code>$spawn</code>-путям секций.
-    </div>
-  </section>
-
-  <section class="panel" id="panel-render">
-    <div class="panel-title">Отрисовка</div>
-    <div class="row small">
-      <label title="Показывать гейм-граф в режимах карты и подробного просмотра">
-        <input type="checkbox" id="show-game-graph" checked> гейм-граф
-      </label>
-      <label><input type="checkbox" id="show-level-labels" checked> уровни</label>
-      <label><input type="checkbox" id="show-smart-labels"> ST</label>
-      <label><input type="checkbox" id="show-spawn-labels"> спавн</label>
-    </div>
+  <details class="panel" id="panel-sizes">
+    <summary>Размеры элементов</summary>
     <div class="style-row"><label>рёбра</label>
       <input id="edge-width" type="range" min="0.3" max="3" step="0.1" value="1">
       <span id="edge-width-value">1.0</span></div>
@@ -249,10 +289,22 @@
     <div class="style-row"><label>подписи</label>
       <input id="label-size" type="range" min="8" max="16" step="1" value="10">
       <span id="label-size-value">10</span></div>
+    <div class="style-row"><label>ST</label>
+      <input id="smart-size" type="range" min="0.5" max="3" step="0.1" value="1">
+      <span id="smart-size-value">1.0</span></div>
+    <div class="style-row"><label>респавнеры</label>
+      <input id="respawn-size" type="range" min="0.5" max="4" step="0.1" value="1.4">
+      <span id="respawn-size-value">1.4</span></div>
+    <div class="style-row"><label>спавн</label>
+      <input id="spawn-size" type="range" min="0.4" max="3" step="0.1" value="1">
+      <span id="spawn-size-value">1.0</span></div>
+    <div class="style-row"><label>стрелки AI</label>
+      <input id="ai-node-size" type="range" min="0.3" max="1.5" step="0.05" value="0.65">
+      <span id="ai-node-size-value">0.65</span></div>
     <div class="row">
       <button id="reset-style">Сбросить вид</button>
     </div>
-  </section>
+  </details>
 
   <details class="panel help">
     <summary>Справка: режимы и слои</summary>
@@ -260,15 +312,19 @@
       <li><b>Общая карта</b> — стартовый режим: все уровни, переходы, ST,
         респавнеры и спавн-объекты. Клик по подписи уровня открывает
         подробный просмотр.</li>
-      <li><b>Просмотр уровня</b> — один уровень: гейм-граф, spawn-объекты,
-        миникарта и (опционально) AI-сетка.</li>
+      <li><b>Просмотр уровня</b> — один уровень: гейм-граф, ST, респавнеры,
+        spawn-объекты, миникарта и AI-сетка.</li>
       <li><b>Все графы</b> — сетка всех уровней; графы и переходы.</li>
       <li><b>Карта уровней</b> — топология без геометрии: уровни и направленные
         связи. Нужна для быстрой проверки связности.</li>
+      <li><b>Слои</b> — «Гейм-граф», «Смарт-террейны», «Респавнеры» и
+        «Спавн-объекты» раскрываются по клику; внутри — что именно показывать
+        и нужны ли подписи.</li>
+      <li><b>Инспектор</b> — клик по вершине, ST, респавнеру или spawn-объекту.
+        Для spawn-объектов показываются custom data, расшифровка флагов
+        состояния и содержимое <code>cfg</code>-файла.</li>
       <li><b>Маска</b> — только для симуляции маршрута; restricted остаются
         красными независимо от неё.</li>
-      <li><b>Подписи</b> — переключаются отдельно для уровней, ST и spawn-объектов;
-        размер общий, задаётся ползунком «подписи».</li>
       <li><b>Спавны</b> — список файлов из <code>gamedata/spawns</code>; ST,
         респавнеры и объекты читаются из выбранного глобального спавна.</li>
     </ul>

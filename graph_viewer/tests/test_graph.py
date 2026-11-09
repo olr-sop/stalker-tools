@@ -117,6 +117,13 @@ class GraphParsingTest(unittest.TestCase):
         self.assertGreater(spawns["counts"]["prop"], 0)
         self.assertEqual(state._classify_spawn("novice_outfit"), "outfit")
         self.assertEqual(state._classify_spawn("ammo_9x19_fmj"), "ammo")
+        config = state.config_text("scripts\\smart\\general_smart_stalker.ltx")
+        self.assertEqual(config["name"], "general_smart_stalker.ltx")
+        self.assertIn("[smart_terrain]", config["text"])
+        story = state.config_text("game_story_ids.ltx")
+        self.assertIn("Номер SID", story["text"])
+        with self.assertRaises(ValueError):
+            state.config_text("../creatures/actor.ltx")
 
     def test_all_spawn_objects(self):
         spawn = self.paths.spawn_file

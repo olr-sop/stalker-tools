@@ -14,7 +14,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from core.dds import dds_to_png, dds_to_png_auto
 from core.all_spawn import read_all_spawn, read_all_spawn_chunk
@@ -243,6 +243,39 @@ class ViewerState:
         self._smart_terrains = None
         self._spawn_objects = None
         return self.spawns()
+
+    def config_text(self, relative: str) -> dict:
+        """Read a config file referenced by spawn custom data.
+
+        ``cfg = scripts\\...`` is resolved relative to ``gamedata/config``;
+        absolute paths and ``..`` escapes are rejected.
+        """
+        root = self.paths.config_dir.resolve()
+        cleaned = (relative or "").strip().replace("\\", "/").lstrip("/")
+        if not cleaned:
+            raise ValueError("path is required")
+        target = (root / cleaned).resolve()
+        if not target.is_relative_to(root):
+            raise ValueError("config path escapes gamedata/config")
+        if not target.is_file():
+            raise FileNotFoundError(f"config file not found: {cleaned}")
+        data = target.read_bytes()
+        if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+            text = data.decode("utf-16", "replace")
+        else:
+            try:
+                text = data.decode("utf-8-sig")
+            except UnicodeDecodeError:
+                text = data.decode("cp1251", "replace")
+        truncated = len(text) > 400_000
+        if truncated:
+            text = text[:400_000]
+        return {
+            "name": target.name,
+            "path": cleaned,
+            "text": text,
+            "truncated": truncated,
+        }
 
     def _active_spawn_file(self) -> Path | None:
         files = self.paths.spawn_files
@@ -822,6 +855,11 @@ class ViewerHandler(BaseHTTPRequestHandler):
                 return
             if path == "/api/spawns":
                 self._json(self.state.spawns())
+                return
+            if path == "/api/config_text":
+                query = parse_qs(parsed.query)
+                relative = (query.get("path") or [""])[0]
+                self._json(self.state.config_text(relative))
                 return
             if path == "/api/gamedata":
                 self._json({"gamedata": str(self.state.paths.gamedata)})
