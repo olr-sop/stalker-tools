@@ -37,7 +37,7 @@ class GamePaths:
             if gamedata is not None:
                 return cls(gamedata)
         raise ValueError(
-            "gamedata not found; pass --gamedata <path to OLR/gamedata>"
+            "gamedata not found; pass --gamedata <path to gamedata>"
         )
 
     @property
@@ -90,6 +90,28 @@ class GamePaths:
     @property
     def ai_arrows_texture(self) -> Path | None:
         return self.texture_file("ed/ed_ai_arrows_01")
+
+    @property
+    def spawn_file(self) -> Path | None:
+        """Return the global spawn (``all.spawn``/``olr.spawn``) if present."""
+        candidates = [
+            self.gamedata / "spawns" / "all.spawn",
+            self.gamedata / "spawns" / "olr.spawn",
+            self.gamedata / "all.spawn",
+        ]
+        for candidate in candidates:
+            if candidate.is_file():
+                return candidate
+        spawns_dir = self.gamedata / "spawns"
+        if spawns_dir.is_dir():
+            files = sorted(
+                (path for path in spawns_dir.glob("*.spawn") if path.is_file()),
+                key=lambda path: path.stat().st_size,
+                reverse=True,
+            )
+            if files:
+                return files[0]
+        return None
 
     def level_dir(self, level_name: str) -> Path:
         return self.levels_dir / level_name

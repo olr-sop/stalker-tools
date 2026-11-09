@@ -18,6 +18,7 @@ from core.game_graph import (  # noqa: E402
     read_level_gct_header,
     read_spawn_graph_points,
 )
+from core.all_spawn import read_all_spawn  # noqa: E402
 from core.game_maps import read_level_maps  # noqa: E402
 from core.paths import GamePaths  # noqa: E402
 from core.presets import read_terrain_presets  # noqa: E402
@@ -108,6 +109,27 @@ class GraphParsingTest(unittest.TestCase):
         self.assertTrue(all(item["vertex"] is not None
                             for item in payload["smart_terrains"]))
         self.assertTrue(all(item["spawns"] for item in payload["respawners"]))
+        spawns = state.spawn_objects()
+        self.assertEqual(len(spawns["objects"]), 23671)
+        self.assertEqual(spawns["counts"]["smart_terrain"], 261)
+        self.assertEqual(spawns["counts"]["respawner"], 97)
+        self.assertGreater(spawns["counts"]["stalker"], 0)
+        self.assertGreater(spawns["counts"]["monster"], 0)
+        self.assertGreater(spawns["counts"]["prop"], 0)
+
+    def test_all_spawn_objects(self):
+        spawn = self.paths.spawn_file
+        if spawn is None:
+            self.skipTest("global all.spawn/olr.spawn not found")
+        objects = read_all_spawn(spawn, len(self.graph.vertices))
+        self.assertEqual(len(objects), 23671)
+        self.assertTrue(all(item.graph_id < len(self.graph.vertices) for item in objects))
+        self.assertEqual(sum(1 for item in objects if item.section == "smart_terrain"), 261)
+        self.assertEqual(sum(1 for item in objects if item.section == "respawn"), 97)
+        first = next(item for item in objects if item.section == "smart_terrain")
+        self.assertIn("scripts\\", first.custom)
+        stalker = next(item for item in objects if item.section == "stalker")
+        self.assertEqual(stalker.graph_id, 231)
 
     def test_texture_cache_hash_replacement(self):
         with tempfile.TemporaryDirectory() as temporary:
