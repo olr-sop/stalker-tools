@@ -1219,6 +1219,26 @@ function hasCrossEdge(vertex, levelId) {
   return vertex.edges.some(([target]) => state.vertices[target].level !== levelId);
 }
 
+function vertexIsRestricted(vertex) {
+  return vertex.types[1] !== 0;
+}
+
+function vertexIsTransition(vertex) {
+  return vertex.types[0] === 0 || hasCrossEdge(vertex, vertex.level);
+}
+
+function vertexVisible(vertex) {
+  if (state.style.showVertices) return true;
+  return (vertexIsRestricted(vertex) && state.style.showRestricted)
+    || (vertexIsTransition(vertex) && state.style.showTransitions);
+}
+
+function vertexLabelsPossible() {
+  return state.style.showVertices
+    || state.style.showRestricted
+    || state.style.showTransitions;
+}
+
 function drawLevelBackdrop() {
   if (!state.style.showLevelBg) return;
   const image = state.levelTextures.get(state.levelId);
@@ -1286,13 +1306,14 @@ function drawLevel() {
     drawReachableOverlay();
   }
 
-  if (showVertices && showGraph) {
+  if (showGraph) {
     for (const id of levelIds) {
       const vertex = state.vertices[id];
-      const restricted = vertex.types[1] !== 0;
-      const transition = vertex.types[0] === 0 || hasCrossEdge(vertex, levelId);
+      const restricted = vertexIsRestricted(vertex);
+      const transition = vertexIsTransition(vertex);
       const highlightRestricted = restricted && showRestricted;
       const highlightTransition = transition && showTransitions;
+      if (!showVertices && !highlightRestricted && !highlightTransition) continue;
       const matched = !filter || maskMatch(vertex, state.masks);
       const x = screenX(vertex.local[0]);
       const y = screenY(vertex.local[2]);
@@ -1323,7 +1344,7 @@ function drawLevel() {
 
   if (showGraph) {
     drawMarkers();
-    if (showVertices && state.style.showNames) {
+    if (state.style.showNames && vertexLabelsPossible()) {
       drawVertexNames(levelId);
     }
     drawFailOverlay();
@@ -1830,12 +1851,13 @@ function drawAll() {
   }
 
   // Vertices.
-  if (showVertices) {
+  if (showVertices || showRestricted || showTransitions) {
     for (const vertex of state.vertices) {
-      const restricted = vertex.types[1] !== 0;
-      const transition = vertex.types[0] === 0 || hasCrossEdge(vertex, vertex.level);
+      const restricted = vertexIsRestricted(vertex);
+      const transition = vertexIsTransition(vertex);
       const highlightRestricted = restricted && showRestricted;
       const highlightTransition = transition && showTransitions;
+      if (!showVertices && !highlightRestricted && !highlightTransition) continue;
       const pos = allScreen(vertex, cells);
       if (!pos.visible) continue;
       const matched = !filter || maskMatch(vertex, state.masks);
@@ -1849,7 +1871,7 @@ function drawAll() {
     }
   }
 
-  if (showVertices && state.selected != null) {
+  if (state.selected != null && vertexVisible(state.vertices[state.selected])) {
     const vertex = state.vertices[state.selected];
     const pos = allScreen(vertex, cells);
     if (pos.visible) {
@@ -2397,12 +2419,13 @@ function drawMapView() {
     }
   }
 
-  if (showGraph && showVertices) {
+  if (showGraph) {
     for (const vertex of state.vertices) {
-      const restricted = vertex.types[1] !== 0;
-      const transition = vertex.types[0] === 0 || hasCrossEdge(vertex, vertex.level);
+      const restricted = vertexIsRestricted(vertex);
+      const transition = vertexIsTransition(vertex);
       const highlightRestricted = restricted && showRestricted;
       const highlightTransition = transition && showTransitions;
+      if (!showVertices && !highlightRestricted && !highlightTransition) continue;
       const pos = vertexScreenPosition(vertex);
       if (!pos.visible) continue;
       const matched = !filter || maskMatch(vertex, state.masks);
@@ -2416,7 +2439,8 @@ function drawMapView() {
     }
   }
 
-  if (showGraph && showVertices && state.selected != null) {
+  if (showGraph && state.selected != null
+      && vertexVisible(state.vertices[state.selected])) {
     const vertex = state.vertices[state.selected];
     const pos = vertexScreenPosition(vertex);
     if (pos.visible) {
@@ -2428,7 +2452,7 @@ function drawMapView() {
     }
   }
 
-  if (showGraph && showVertices && state.style.showNames) {
+  if (showGraph && state.style.showNames && vertexLabelsPossible()) {
     drawVertexNames(null);
   }
   drawSpawnObjects();
@@ -2448,21 +2472,21 @@ function drawVertexNames(levelId = null) {
     ? state.vertices
     : (state.levelVertices.get(levelId) || []).map((id) => state.vertices[id]);
   const fontSize = Math.max(8, state.style.labelSize - (isMap ? 1 : 0));
-  const normalMinScale = isMap ? 2.5 : 0.9;
+  const normalMinScale = state.style.showVertices ? (isMap ? 2.5 : 0.9) : 0;
   ctx.font = `${fontSize}px Segoe UI, Arial`;
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
   for (const vertex of vertices) {
     if (!vertex) continue;
+    if (!vertexVisible(vertex)) continue;
     if (isMap && hiddenIndoorLevel(vertex.level)) continue;
     const crossTransition = vertex.edges
       .some(([target]) => state.vertices[target].level !== vertex.level);
     const transition = isMap
       ? crossTransition
       : vertex.types[0] === 0 || crossTransition;
+    const restrictedHighlight = vertexIsRestricted(vertex) && state.style.showRestricted;
     if (!transition && scale < normalMinScale) continue;
-    if (!transition && vertex.id !== state.selected
-        && vertex.id !== state.start && vertex.id !== state.target) continue;
     const pos = vertexScreenPosition(vertex);
     if (!pos.visible) continue;
     if (pos.x < -40 || pos.x > state.width + 40
@@ -2485,7 +2509,9 @@ function drawVertexNames(levelId = null) {
     const labelY = pos.y - fontSize * 0.7;
     ctx.fillStyle = 'rgba(8, 12, 18, 0.72)';
     ctx.fillRect(labelX - 2, labelY - fontSize * 0.7, width, fontSize + 4);
-    ctx.fillStyle = transition ? COLORS.transition : COLORS.muted;
+    ctx.fillStyle = restrictedHighlight
+      ? COLORS.restricted
+      : transition ? COLORS.transition : COLORS.muted;
     ctx.fillText(text, labelX + 2, labelY);
   }
   ctx.textBaseline = 'alphabetic';
@@ -3028,9 +3054,9 @@ function drawAIMap() {
 
   if (showGraph) {
     if (state.style.showEdges || state.style.showOneWay) drawLevelEdgesOnly();
-    if (state.style.showVertices) drawLevelVerticesOnly();
+    drawLevelVerticesOnly();
     drawMarkers();
-    if (state.style.showVertices && state.style.showNames && scale > 0.45) {
+    if (state.style.showNames && vertexLabelsPossible() && scale > 0.45) {
       drawVertexNames(state.levelId);
     }
   }
@@ -3088,6 +3114,7 @@ function drawLevelVerticesOnly() {
     const transition = vertex.types[0] === 0 || hasCrossEdge(vertex, state.levelId);
     const highlightRestricted = restricted && showRestricted;
     const highlightTransition = transition && showTransitions;
+    if (!state.style.showVertices && !highlightRestricted && !highlightTransition) continue;
     const matched = !filter || maskMatch(vertex, state.masks);
     const x = screenX(vertex.local[0]);
     const y = screenY(vertex.local[2]);
@@ -3584,6 +3611,7 @@ function nearestVertex(screenXValue, screenYValue, maxDistance = 14) {
     const cells = state.allCells || allLayout();
     state.allCells = cells;
     for (const vertex of state.vertices) {
+      if (!vertexVisible(vertex)) continue;
       const pos = allScreen(vertex, cells);
       if (!pos.visible) continue;
       const distance = Math.hypot(pos.x - screenXValue, pos.y - screenYValue);
@@ -3596,6 +3624,7 @@ function nearestVertex(screenXValue, screenYValue, maxDistance = 14) {
   }
   if (state.view === 'map') {
     for (const vertex of state.vertices) {
+      if (!vertexVisible(vertex)) continue;
       const pos = vertexScreenPosition(vertex);
       if (!pos.visible) continue;
       const distance = Math.hypot(pos.x - screenXValue, pos.y - screenYValue);
@@ -3610,6 +3639,7 @@ function nearestVertex(screenXValue, screenYValue, maxDistance = 14) {
     .map((id) => state.vertices[id]);
   for (const vertex of candidates) {
     if (!vertex) continue;
+    if (!vertexVisible(vertex)) continue;
     const x = screenX(vertex.local[0]);
     const y = screenY(vertex.local[2]);
     const distance = Math.hypot(x - screenXValue, y - screenYValue);
