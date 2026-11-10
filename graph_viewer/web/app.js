@@ -1308,7 +1308,10 @@ function vertexIsRestricted(vertex) {
 }
 
 function vertexIsTransition(vertex) {
-  return vertex.types[0] === 0 || hasCrossEdge(vertex, vertex.level);
+  // A level transition is a graph vertex with an edge to another level.
+  // Do not use types[0] === 0: CS/CoP leave tVertexTypes[0] zero for every
+  // vertex, while OLR/SoC also use zero for ordinary special graph points.
+  return hasCrossEdge(vertex, vertex.level);
 }
 
 function vertexVisible(vertex) {
@@ -2615,9 +2618,7 @@ function drawVertexNames(levelId = null) {
     if (isMap && hiddenIndoorLevel(vertex.level)) continue;
     const crossTransition = vertex.edges
       .some(([target]) => state.vertices[target].level !== vertex.level);
-    const transition = isMap
-      ? crossTransition
-      : vertex.types[0] === 0 || crossTransition;
+    const transition = crossTransition;
     const restrictedHighlight = vertexIsRestricted(vertex) && state.style.showRestricted;
     if (!transition && scale < normalMinScale) continue;
     const pos = vertexScreenPosition(vertex);
@@ -3336,7 +3337,7 @@ function drawLevelVerticesOnly() {
   for (const id of ids) {
     const vertex = state.vertices[id];
     const restricted = vertex.types[1] !== 0;
-    const transition = vertex.types[0] === 0 || hasCrossEdge(vertex, state.levelId);
+    const transition = hasCrossEdge(vertex, state.levelId);
     const highlightRestricted = restricted && showRestricted;
     const highlightTransition = transition && showTransitions;
     if (!state.style.showVertices && !highlightRestricted && !highlightTransition) continue;
