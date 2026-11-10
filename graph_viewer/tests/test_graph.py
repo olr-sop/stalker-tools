@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import struct
 import sys
 import tempfile
 import unittest
@@ -13,7 +14,9 @@ for path in (TOOL_DIR, TOOLS_DIR):
         sys.path.insert(0, str(path))
 
 from core.game_graph import (  # noqa: E402
+    build_level_gct,
     read_game_graph,
+    read_game_graph_bytes,
     read_level_ai_header,
     read_level_gct_header,
     read_spawn_graph_points,
@@ -278,6 +281,73 @@ class GraphParsingTest(unittest.TestCase):
             decoded = decode_dds(level)
             self.assertEqual((decoded.width, decoded.height), (1024, 1024))
             self.assertIn(decoded.fourcc, {"DXT3", "DXT5"})
+
+
+class EmbeddedCrossTableTest(unittest.TestCase):
+    """CS/CoP store per-level cross tables inside all.spawn chunk 4."""
+
+    LEVEL_GUID = bytes(range(16))
+    GAME_GUID = bytes(range(16, 32))
+
+    def _game_graph_bytes(self, cross_table: bytes | None) -> bytes:
+        data = bytearray()
+        data += struct.pack("<BHI I", 10, 1, 0, 0)
+        data += self.GAME_GUID
+        data += struct.pack("<B", 1)
+        data += b"test_level\x00"
+        data += struct.pack("<fff", 0.0, 0.0, 0.0)
+        data += struct.pack("<B", 1)
+        data += b"test_section\x00"
+        data += self.LEVEL_GUID
+        # one CGameGraph::CVertex (42 bytes)
+        data += struct.pack("<ffffff", 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        data += struct.pack("<I", 1)
+        data += b"\x00\x00\x00\x00"
+        data += struct.pack("<II BB", 0, 0, 0, 0)
+        if cross_table is not None:
+            data += struct.pack("<I", 4 + len(cross_table))
+            data += cross_table
+        return bytes(data)
+
+    def _cross_table(self, node_count: int = 3) -> bytes:
+        data = bytearray()
+        data += struct.pack("<III", 10, node_count, 1)
+        data += self.LEVEL_GUID
+        data += self.GAME_GUID
+        for index in range(node_count):
+            data += struct.pack("<Hf", index, float(index) * 0.5)
+        return bytes(data)
+
+    def test_embedded_cross_table_is_parsed(self):
+        table = self._cross_table()
+        graph = read_game_graph_bytes(self._game_graph_bytes(table))
+        self.assertEqual(len(graph.levels), 1)
+        self.assertIn(1, graph.cross_tables)
+        self.assertEqual(graph.cross_tables[1], table)
+        level = graph.levels[1]
+        self.assertEqual(level.guid, self.LEVEL_GUID)
+
+    def test_standalone_graph_has_no_cross_tables(self):
+        graph = read_game_graph_bytes(self._game_graph_bytes(None))
+        self.assertEqual(graph.cross_tables, {})
+
+    def test_level_gct_synthesis(self):
+        table = self._cross_table()
+        payload = build_level_gct(table)
+        self.assertEqual(len(payload), 60 + 3 * 6)
+        self.assertEqual(struct.unpack_from("<II", payload, 0), (0, 44))
+        self.assertEqual(payload[8:52], table[:44])
+        self.assertEqual(struct.unpack_from("<II", payload, 52), (1, 3 * 6))
+        self.assertEqual(payload[60:], table[44:])
+        with tempfile.TemporaryDirectory() as temporary:
+            target = Path(temporary) / "level.gct"
+            target.write_bytes(payload)
+            header = read_level_gct_header(target)
+        self.assertEqual(header.version, 10)
+        self.assertEqual(header.node_count, 3)
+        self.assertEqual(header.graph_point_count, 1)
+        self.assertEqual(header.level_guid, self.LEVEL_GUID)
+        self.assertEqual(header.game_guid, self.GAME_GUID)
 
 
 if __name__ == "__main__":

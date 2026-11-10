@@ -20,6 +20,7 @@ from core.dds import dds_to_png, dds_to_png_auto
 from core.all_spawn import read_all_spawn, read_all_spawn_chunk
 from core.game_graph import (
     GameGraph,
+    build_level_gct,
     read_game_graph,
     read_game_graph_bytes,
     read_level_ai_header,
@@ -131,10 +132,11 @@ class ViewerState:
         ai = self.paths.level_ai(name)
         gct = self.paths.level_gct(name)
         spawn = self.paths.level_spawn(name)
+        embedded_gct = self.graph.cross_tables.get(level.id)
         result: dict[str, Any] = {
             "name": name,
             "ai": ai.is_file(),
-            "gct": gct.is_file(),
+            "gct": gct.is_file() or embedded_gct is not None,
             "spawn": spawn.is_file(),
             "ai_nodes": None,
             "gct_nodes": None,
@@ -157,6 +159,8 @@ class ViewerState:
         try:
             if gct.is_file():
                 result["gct_nodes"] = read_level_gct_header(gct).node_count
+            elif embedded_gct is not None:
+                result["gct_nodes"] = (len(embedded_gct) - 44) // 6
         except Exception as exc:  # noqa: BLE001
             result["gct_error"] = str(exc)
         self._level_files[name] = result
@@ -824,6 +828,19 @@ class ViewerState:
             raise FileNotFoundError(path)
         return path
 
+    def level_gct_bytes(self, name: str) -> bytes:
+        """Return level.gct from disk or synthesize it from embedded graph data."""
+        level = self.level_by_name(name)
+        if level is None:
+            raise KeyError(name)
+        path = self.paths.level_gct(name)
+        if path.is_file():
+            return path.read_bytes()
+        block = self.graph.cross_tables.get(level.id)
+        if block is None:
+            raise FileNotFoundError(path)
+        return build_level_gct(block)
+
 
 class ViewerHandler(BaseHTTPRequestHandler):
     server_version = "GraphViewer/1.0"
@@ -941,6 +958,10 @@ class ViewerHandler(BaseHTTPRequestHandler):
                     self._error(HTTPStatus.BAD_REQUEST, "bad level path")
                     return
                 name, kind = rest
+                if kind == "gct":
+                    self._send(HTTPStatus.OK, self.state.level_gct_bytes(name),
+                               "application/octet-stream")
+                    return
                 target = self.state.level_file(name, kind)
                 self._file(target, "application/octet-stream")
                 return

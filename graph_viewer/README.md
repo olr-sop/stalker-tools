@@ -87,6 +87,8 @@ python tools\stalker_tools\graph_viewer\main.py --gamedata D:\Games\STALKER
 - `config` и `configs`;
 - отдельный `game.graph` (SoC) и встроенный chunk 4 в `all.spawn`
   (CS/CoP);
+- встроенные cross table CS/CoP в chunk 4: сервер отдаёт их как
+  `level.gct`, поэтому регионы AI-сетки работают и без отдельного файла;
 - версии `all.spawn` 118/124/128 (включая `m_gameType` и CoP
   trader-префикс);
 - имена граф-поинтов из `level.spawn` обоих форматов;

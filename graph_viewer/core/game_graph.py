@@ -71,6 +71,7 @@ class Level:
     name: str
     section: str
     offset: tuple[float, float, float]
+    guid: bytes = b""
 
 
 @dataclass
@@ -92,6 +93,7 @@ class GameGraph:
     source: Path
     size: int
     sha256: str
+    cross_tables: dict[int, bytes] = field(default_factory=dict)
 
     # ------------------------------------------------------------------ queries
     def vertex(self, vertex_id: int) -> Vertex:
@@ -205,7 +207,7 @@ def read_game_graph_bytes(data: bytes, source: str | Path = "<memory>") -> GameG
     version = reader.u8()
     vertex_count = reader.u16()
     edge_count = reader.u32()
-    reader.u32()  # death point count
+    death_point_count = reader.u32()
     reader.guid()  # graph guid
     level_count = reader.u8()
 
@@ -215,8 +217,8 @@ def read_game_graph_bytes(data: bytes, source: str | Path = "<memory>") -> GameG
         offset = reader.f32x3()
         level_id = reader.u8()
         section = reader.stringz()
-        reader.guid()
-        levels[level_id] = Level(level_id, name, section, offset)
+        level_guid = reader.guid()
+        levels[level_id] = Level(level_id, name, section, offset, level_guid)
 
     vertex_base = reader.pos
     raw: list[dict] = []
@@ -270,8 +272,37 @@ def read_game_graph_bytes(data: bytes, source: str | Path = "<memory>") -> GameG
     if actual_edges != edge_count:
         raise ValueError(f"edge count mismatch: header={edge_count}, actual={actual_edges}")
 
+    # CS/CoP embed per-level cross tables in the game.graph payload after
+    # vertices, edges and death points. SoC/OLR keep them in separate
+    # ``level.gct`` files, so this map is empty there.
+    cross_tables: dict[int, bytes] = {}
+    cross_start = (
+        vertex_base + vertex_count * 42 + edge_count * 6 + death_point_count * 20
+    )
+    pos = cross_start
+    while pos + 4 <= len(data):
+        block_size = struct.unpack_from("<I", data, pos)[0]
+        if block_size < 4 or pos + block_size > len(data):
+            break
+        block = data[pos + 4:pos + block_size]
+        # CGameLevelCrossTable::CHeader is 44 bytes (12 + two xrGUIDs).
+        if len(block) >= 44:
+            version_, node_count, graph_count = struct.unpack_from("<III", block, 0)
+            level_guid = block[12:28]
+            level_id = next(
+                (lid for lid, level in levels.items() if level.guid == level_guid),
+                None,
+            )
+            if level_id is not None:
+                cells = node_count * 6
+                if len(block) >= 44 + cells:
+                    cross_tables[level_id] = block[:44 + cells]
+        pos += block_size
+
     digest = hashlib.sha256(data).hexdigest().upper()
-    return GameGraph(version, levels, vertices, Path(source), len(data), digest)
+    return GameGraph(
+        version, levels, vertices, Path(source), len(data), digest, cross_tables
+    )
 
 
 # --------------------------------------------------------------------------- level.ai
@@ -322,11 +353,29 @@ class LevelGCTHeader:
     game_guid: bytes
 
 
+def build_level_gct(cross_table: bytes) -> bytes:
+    """Wrap an embedded chunk-4 cross table into a standalone level.gct."""
+    if len(cross_table) < 44:
+        raise ValueError("cross table is too short")
+    _version, node_count, _graph_count = struct.unpack_from("<III", cross_table, 0)
+    cells = cross_table[44:44 + node_count * 6]
+    if len(cells) != node_count * 6:
+        raise ValueError("cross table is truncated")
+    payload = bytearray(60 + len(cells))
+    # Standalone level.gct layout: chunk 0 = CHeader (44 bytes),
+    # chunk 1 = CCell array (u16 graph index + float distance).
+    struct.pack_into("<II", payload, 0, 0, 44)
+    payload[8:52] = cross_table[:44]
+    struct.pack_into("<II", payload, 52, 1, len(cells))
+    payload[60:] = cells
+    return bytes(payload)
+
+
 def read_level_gct_header(path: str | Path) -> LevelGCTHeader:
     data = Path(path).read_bytes()
     if len(data) < 60:
         raise ValueError("level.gct is too short")
-    # chunk 0: [u32 id][u32 size] then CHeader (pack 2)
+    # chunk 0: [u32 id][u32 size] then CHeader (44 bytes)
     version, node_count, graph_point_count = struct.unpack_from("<III", data, 8)
     level_guid = data[20:36]
     game_guid = data[36:52]
