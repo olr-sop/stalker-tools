@@ -76,7 +76,7 @@ def _base_state(state: bytes, start: int = 0) -> tuple[int, str, int, int, int]:
     return graph_id, custom, flags, story_id, spawn_story_id
 
 
-def _trader_prefix_end(state: bytes) -> int | None:
+def _trader_prefix_end(state: bytes, version: int | None = None) -> int | None:
     """Skip CSE_ALifeTraderAbstract fields for stalker packets."""
     pos = 0
     if pos + 4 > len(state):
@@ -91,23 +91,27 @@ def _trader_prefix_end(state: bytes) -> int | None:
         return None
     pos += 12  # community, rank, reputation
     _, pos = _cstring(state, pos, len(state))  # character name
+    if version is not None and version > 124:
+        pos += 2  # CoP deadbody flags
     return pos
 
 
-def _state_info(section: str, state: bytes, graph_count: int):
+def _state_info(section: str, state: bytes, graph_count: int,
+                version: int | None = None):
     info = _base_state(state, 0)
     graph_id, _custom, _flags, _story, _spawn_story = info
     if graph_id < graph_count:
         return info
 
     # CSE_ALifeTraderAbstract is written before the base CSE_ALifeObject
-    # state, so stalkers need the prefix skipped manually.
-    if any(token in section.lower() for token in ("stalker", "staler", "trader")):
-        prefix = _trader_prefix_end(state)
-        if prefix is not None:
-            info = _base_state(state, prefix)
-            if info[0] < graph_count:
-                return info
+    # state, so stalkers need the prefix skipped manually.  Original-game
+    # sections do not always contain "stalker" in their names, so try the
+    # prefix for any packet whose first graph id looks invalid.
+    prefix = _trader_prefix_end(state, version)
+    if prefix is not None:
+        prefixed = _base_state(state, prefix)
+        if prefixed[0] < graph_count:
+            return prefixed
     return info
 
 
@@ -135,6 +139,8 @@ def _spawn_packet(packet: bytes):
     if flags & M_SPAWN_VERSION:
         version = struct.unpack_from("<H", packet, pos)[0]
         pos += 2
+    if version is not None and version > 120:
+        pos += 2  # m_gameType (CS/CoP spawn versions)
     if version is not None and version > 69:
         pos += 2  # script version
     if version is not None and version > 70:
@@ -195,7 +201,7 @@ def read_all_spawn(path: str | Path, graph_vertex_count: int) -> list[AllSpawnOb
         try:
             section, name, pos, state, version, flags = _spawn_packet(packet)
             graph_id, custom, state_flags, story_id, spawn_story_id = _state_info(
-                section, state, graph_vertex_count)
+                section, state, graph_vertex_count, version)
         except (ValueError, struct.error):
             continue
         objects.append(AllSpawnObject(

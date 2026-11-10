@@ -188,7 +188,9 @@ def resolve_scripts_include(gamedata: Path, include: str,
     """Resolve ``scripts\\...`` custom-data includes against ``config``."""
     if not include:
         return None
-    relative = include.replace("\\", "/").strip()
+    relative = include.replace("\\", "/").strip().lstrip("/")
+    while relative.lower().startswith(("config/", "configs/")):
+        relative = relative.split("/", 1)[1] if "/" in relative else ""
     if not relative.lower().startswith("scripts/"):
         return None
     config_root = (config_dir or (gamedata / "config")).resolve()

@@ -10,11 +10,15 @@ ICONS_PNG = SHARED_ASSETS_DIR / "icons_equipment.png"
 
 
 def is_valid_gamedata(path: str | Path | None) -> bool:
-    """True when *path* is a gamedata folder with config/system.ltx and scripts."""
+    """True when *path* is a gamedata folder with config/configs and scripts."""
     if not path:
         return False
     root = Path(path).expanduser()
-    return (root / "config" / "system.ltx").exists() and (root / "scripts").is_dir()
+    has_config = (
+        (root / "config" / "system.ltx").exists()
+        or (root / "configs" / "system.ltx").exists()
+    )
+    return has_config and (root / "scripts").is_dir()
 
 
 def coerce_gamedata(path: str | Path | None) -> Path | None:

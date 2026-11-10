@@ -2238,6 +2238,9 @@ function drawSmartTerrains() {
 function smartTerrainColor(type) {
   if (type === 'general_lager') return '#63d8ff';
   if (type === 'general_lair') return '#ff9d5c';
+  if (!type || ['default', 'territory', 'resource', 'base'].includes(type)) {
+    return '#8fa8bf';
+  }
   return '#d29cff';
 }
 
@@ -2753,7 +2756,7 @@ function drawOverlayInfo() {
 function drawMapLegend(startY) {
   const items = [];
   if (state.view === 'ai' && state.ai) {
-    if (state.style.aiRegions) {
+    if (state.style.aiRegions && state.ai.regions.length) {
       items.push({ kind: 'square', color: '#8fb4d8', label: 'регион = graph point' });
     }
     if (state.style.aiLinks) {
@@ -2790,11 +2793,22 @@ function drawMapLegend(startY) {
     }
   }
   if (state.style.showSmartTerrains) {
-    items.push(
-      { kind: 'circle', color: '#63d8ff', label: 'лагерь людей' },
-      { kind: 'diamond', color: '#ff9d5c', label: 'логово монстров' },
-      { kind: 'circle', color: '#d29cff', label: 'особый смарт-террейн' },
-    );
+    const types = new Set(state.smartTerrains.map((item) => item.type || 'default'));
+    const generic = ['default', 'territory', 'resource', 'base'];
+    const special = [...types].some((type) => !generic.includes(type)
+      && type !== 'general_lager' && type !== 'general_lair');
+    if (types.has('general_lager')) {
+      items.push({ kind: 'circle', color: '#63d8ff', label: 'лагерь людей' });
+    }
+    if (types.has('general_lair')) {
+      items.push({ kind: 'diamond', color: '#ff9d5c', label: 'логово монстров' });
+    }
+    if (generic.some((type) => types.has(type))) {
+      items.push({ kind: 'circle', color: '#8fa8bf', label: 'смарт-террейн' });
+    }
+    if (special) {
+      items.push({ kind: 'circle', color: '#d29cff', label: 'особый смарт-террейн' });
+    }
   }
   if (state.style.showRespawners) {
     items.push({ kind: 'square', color: '#ffb454', label: 'респавнер' });
@@ -2895,16 +2909,29 @@ async function loadAIMap() {
   if (!level) return;
   showLoading(`Загрузка AI-сетки ${level.name}…`);
   try {
-    const [aiBuffer, gctBuffer] = await Promise.all([
-      fetchBuffer(`/api/level/${encodeURIComponent(level.name)}/ai`),
-      fetchBuffer(`/api/level/${encodeURIComponent(level.name)}/gct`),
-    ]);
+    const aiBuffer = await fetchBuffer(`/api/level/${encodeURIComponent(level.name)}/ai`);
+    const levelMeta = (state.meta.levels || [])
+      .find((item) => item.id === state.levelId);
+    let gctBuffer = null;
+    if (!levelMeta || levelMeta.gct) {
+      try {
+        gctBuffer = await fetchBuffer(`/api/level/${encodeURIComponent(level.name)}/gct`);
+      } catch (error) {
+        console.warn('AI GCT:', error);
+      }
+    }
     state.ai = parseAIMap(aiBuffer, gctBuffer, state.levelId);
+    const hasGct = !!gctBuffer;
+    state.ai.gctAvailable = hasGct;
     buildAIRaster(state.ai);
-    $('ai-status').textContent = `${state.ai.header.count} нод`;
+    const regionBox = $('ai-region');
+    if (regionBox) regionBox.disabled = !hasGct;
+    $('ai-status').textContent = `${state.ai.header.count} нод`
+      + (hasGct ? '' : ' · GCT нет');
     if (state.view === 'ai') fit();
     draw();
-    toast(`AI-сетка ${level.name}: ${state.ai.header.count} нод`);
+    toast(`AI-сетка ${level.name}: ${state.ai.header.count} нод`
+      + (hasGct ? '' : ' (регионы недоступны: нет level.gct)'));
   } catch (error) {
     console.error(error);
     $('ai-status').textContent = 'ошибка';
@@ -2932,8 +2959,10 @@ function parseAIMap(aiBuffer, gctBuffer, levelId) {
   const links = new Int32Array(count * 4);
   const xIndex = new Uint16Array(count);
   const zIndex = new Uint16Array(count);
+  const nodeSize = version >= 10 ? 23 : 21;
+  const xzOffset = version >= 10 ? 18 : 16;
   for (let i = 0; i < count; i += 1) {
-    const offset = 56 + i * 21;
+    const offset = 56 + i * nodeSize;
     const u0 = dv.getUint32(offset, true);
     const u1 = dv.getUint32(offset + 2, true);
     const u2 = dv.getUint32(offset + 5, true);
@@ -2942,17 +2971,22 @@ function parseAIMap(aiBuffer, gctBuffer, levelId) {
     links[i * 4 + 1] = (u1 >>> 7) & 0x7fffff;
     links[i * 4 + 2] = (u2 >>> 6) & 0x7fffff;
     links[i * 4 + 3] = (u3 >>> 5) & 0x7fffff;
-    const xz = bytes[offset + 16] | (bytes[offset + 17] << 8) | (bytes[offset + 18] << 16);
+    const xz = bytes[offset + xzOffset]
+      | (bytes[offset + xzOffset + 1] << 8)
+      | (bytes[offset + xzOffset + 2] << 16);
     xIndex[i] = Math.floor(xz / rowLength);
     zIndex[i] = xz % rowLength;
   }
 
-  const gdv = new DataView(gctBuffer);
-  const gctCount = gdv.getUint32(12, true);
-  const regions = new Uint16Array(gctCount);
-  const dataOffset = 60;
-  for (let i = 0; i < gctCount; i += 1) {
-    regions[i] = gdv.getUint16(dataOffset + i * 6, true);
+  let regions = new Uint16Array(0);
+  if (gctBuffer && gctBuffer.byteLength >= 60) {
+    const gdv = new DataView(gctBuffer);
+    const gctCount = gdv.getUint32(12, true);
+    regions = new Uint16Array(gctCount);
+    const dataOffset = 60;
+    for (let i = 0; i < gctCount; i += 1) {
+      regions[i] = gdv.getUint16(dataOffset + i * 6, true);
+    }
   }
 
   const oneWayLinks = [];
@@ -2997,7 +3031,7 @@ function buildAIRaster(ai) {
   const rasterCtx = raster.getContext('2d');
   const image = rasterCtx.createImageData(columnLength, rowLength);
   const data = image.data;
-  const regionMode = state.style.aiRegions;
+  const regionMode = state.style.aiRegions && ai.regions.length >= count;
   for (let i = 0; i < count; i += 1) {
     const x = ai.xIndex[i];
     const z = rowLength - 1 - ai.zIndex[i];
@@ -3800,8 +3834,8 @@ function setInspector(title, lines) {
 
 function normalizeConfigPath(path) {
   let clean = String(path || '').trim().replace(/\\/g, '/').replace(/^\/+/, '');
-  while (/^(gamedata\/)?config\//i.test(clean)) {
-    clean = clean.replace(/^(gamedata\/)?config\//i, '');
+  while (/^(gamedata\/)?configs?\//i.test(clean)) {
+    clean = clean.replace(/^(gamedata\/)?configs?\//i, '');
   }
   return clean;
 }
@@ -3971,6 +4005,10 @@ function updateInspector(vertex) {
 function smartTerrainTypeLabel(type) {
   if (type === 'general_lager') return 'лагерь людей';
   if (type === 'general_lair') return 'логово монстров';
+  if (type === 'territory') return 'территория';
+  if (type === 'resource') return 'ресурсный смарт-террейн';
+  if (type === 'base') return 'база';
+  if (!type || type === 'default') return 'смарт-террейн';
   return 'особый смарт-террейн';
 }
 

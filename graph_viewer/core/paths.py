@@ -18,7 +18,7 @@ TOOLS_DIR = TOOL_DIR.parent
 if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
-from shared.paths import coerce_gamedata, find_workspace, is_valid_gamedata
+from shared.paths import find_workspace, is_valid_gamedata
 
 WEB_DIR = TOOL_DIR / "web"
 
@@ -146,15 +146,34 @@ def _usable_gamedata(gamedata: Path | None,
 
 def _find_nearby_gamedata(value: Path) -> Path | None:
     """Best-effort fallback when fsgame is absent or points elsewhere."""
-    direct = coerce_gamedata(value)
-    if direct is not None:
-        return direct
     if value.is_file():
         value = value.parent
+    candidates: list[Path] = []
+    seen: set[Path] = set()
+
+    def add(candidate: Path) -> None:
+        try:
+            resolved = candidate.resolve()
+        except OSError:
+            return
+        if resolved not in seen:
+            seen.add(resolved)
+            candidates.append(resolved)
+
+    add(value)
     for root in (value, *value.parents[:2]):
-        for candidate in (root / "gamedata", root / "OLR" / "gamedata"):
-            if is_valid_gamedata(candidate):
-                return candidate.resolve()
+        add(root / "gamedata")
+        add(root / "OLR" / "gamedata")
+        for parent in (root, root / "OLR"):
+            try:
+                for child in parent.iterdir():
+                    if child.is_dir() and child.name.lower().startswith("gamedata"):
+                        add(child)
+            except OSError:
+                pass
+    for candidate in candidates:
+        if is_valid_gamedata(candidate):
+            return candidate
     return None
 
 

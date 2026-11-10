@@ -231,6 +231,41 @@ class GraphParsingTest(unittest.TestCase):
             {"l04_darkvalley", "l10_radar", "l14_stancia"},
         )
 
+    def test_level_ltx_map_fallback(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            gamedata = root / "gamedata"
+            configs = gamedata / "configs"
+            configs.mkdir(parents=True)
+            (gamedata / "scripts").mkdir()
+            (configs / "system.ltx").write_text("[root]\n", encoding="cp1251")
+            (configs / "game_maps_single.ltx").write_text(
+                "[global_map]\n"
+                "bound_rect = 0,0,1024,2634\n"
+                "texture = ui\\ui_global_map\n"
+                "[test_level]\n"
+                "global_rect = 10,20,30,40\n",
+                encoding="cp1251",
+            )
+            level_dir = gamedata / "levels" / "test_level"
+            level_dir.mkdir(parents=True)
+            (level_dir / "level.ltx").write_text(
+                "[level_map]\n"
+                "bound_rect = -100,-200,300,400\n"
+                "texture = map\\test_map\n",
+                encoding="cp1251",
+            )
+            textures = gamedata / "textures" / "map"
+            textures.mkdir(parents=True)
+            (textures / "test_map.dds").write_bytes(b"")
+            paths = GamePaths(gamedata)
+            maps = read_level_maps(paths, ["test_level"])
+            level = maps["levels"]["test_level"]
+            self.assertTrue(level["placed"])
+            self.assertEqual(level["bound_rect"], [-100.0, -200.0, 300.0, 400.0])
+            self.assertEqual(level["texture"], "map\\test_map")
+            self.assertIn("map/test_map", level["texture_variants"])
+
     def test_dds_textures(self):
         arrows = self.paths.ai_arrows_texture
         if arrows is None:

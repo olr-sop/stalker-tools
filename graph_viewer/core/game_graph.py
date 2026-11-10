@@ -335,7 +335,9 @@ def read_level_gct_header(path: str | Path) -> LevelGCTHeader:
 
 # --------------------------------------------------------------------------- spawn names
 
-_SPAWN_NAME_RE = re.compile(rb"graph_point\x00([A-Za-z0-9_]{1,64})\x00\x00\xfe")
+_SPAWN_NAME_RE = re.compile(
+    rb"graph_point\x00([A-Za-z0-9_]{1,80})\x00(?:\x00|\xff)\xfe"
+)
 
 
 def read_spawn_graph_points(spawn_path: str | Path, bbox: tuple[tuple[float, float, float],

@@ -258,12 +258,11 @@ class ViewerState:
         root = self.paths.config_dir.resolve()
         cleaned = (relative or "").strip().replace("\\", "/").lstrip("/")
         # Smart-terrain and respawner configs are stored as
-        # ``config/scripts/...``; strip the config prefix so the same API
-        # accepts both forms.
-        while cleaned.lower().startswith("gamedata/config/"):
-            cleaned = cleaned[len("gamedata/config/"):]
-        while cleaned.lower().startswith("config/"):
-            cleaned = cleaned[len("config/"):]
+        # ``config/scripts/...`` or ``configs/scripts/...``; strip the
+        # config prefix so the same API accepts both forms.
+        while re.match(r"^(?:gamedata/)?configs?/", cleaned, re.IGNORECASE):
+            cleaned = re.sub(r"^(?:gamedata/)?configs?/", "", cleaned,
+                             count=1, flags=re.IGNORECASE)
         if not cleaned:
             raise ValueError("path is required")
         target = (root / cleaned).resolve()
@@ -352,9 +351,23 @@ class ViewerState:
         match = re.search(r'#include\s+"([^"]+)"', custom or "", re.IGNORECASE)
         return match.group(1) if match else ""
 
+    @staticmethod
+    def _custom_cfg(custom: str) -> str:
+        match = re.search(r'(?:^|\r?\n)\s*cfg\s*=\s*([^\r\n;]+)',
+                          custom or "", re.IGNORECASE)
+        if not match:
+            return ""
+        value = match.group(1).strip().strip('"').strip("'")
+        value = value.replace("\\", "/").lstrip("/")
+        while re.match(r"^(?:gamedata/)?configs?/", value, re.IGNORECASE):
+            value = re.sub(r"^(?:gamedata/)?configs?/", "", value,
+                           count=1, flags=re.IGNORECASE)
+        return value
+
     def _config_for_raw(self, raw: dict) -> tuple[dict, str]:
         custom = raw.get("custom", "")
-        include = raw.get("include") or self._custom_include(custom)
+        include = (raw.get("include") or self._custom_include(custom)
+                   or self._custom_cfg(custom))
         inline = raw.get("inline") or custom
         return read_config_sections(
             self.paths.gamedata, include, inline, self.paths.config_dir)
@@ -369,6 +382,13 @@ class ViewerState:
             (part.strip() for part in config.get("communities", "").split(","))
             if value
         ]
+        capacity = parse_number(config.get("capacity"))
+        if capacity is None:
+            capacity = parse_number(config.get("squad_capacity"))
+        if capacity is None:
+            capacity = parse_number(config.get("max_population"))
+        if capacity is None:
+            capacity = parse_number(config.get("max_count"))
         return {
             "id": raw.get("id"),
             "spawn_id": raw.get("spawn_id"),
@@ -379,8 +399,8 @@ class ViewerState:
             "pos": raw["pos"],
             "vertex": vertex.id if vertex is not None else None,
             "distance": round(distance, 3) if distance is not None else None,
-            "type": config.get("type", ""),
-            "capacity": parse_number(config.get("capacity")),
+            "type": config.get("type") or config.get("sim_type") or "",
+            "capacity": capacity,
             "communities": communities,
             "respawn": config.get("respawn", ""),
             "preset": config.get("preset", ""),
@@ -700,10 +720,12 @@ class ViewerState:
                 variant: str | None = None) -> bytes:
         key = (kind, level_name, variant)
         if kind == "global_map":
-            path = self.paths.global_map_texture
+            global_map = self.maps().get("global_map") or {}
+            relative = global_map.get("texture") or "ui/pda/map"
+            path = self.paths.texture_file(relative)
             if path is None:
                 raise FileNotFoundError("global map texture not found")
-            converter = lambda source: dds_to_png(source, scale=2)  # noqa: E731
+            converter = lambda source: dds_to_png_auto(source, max_side=2048)  # noqa: E731
             cache_name = "global_map"
         elif kind == "ai_arrows":
             path = self.paths.ai_arrows_texture

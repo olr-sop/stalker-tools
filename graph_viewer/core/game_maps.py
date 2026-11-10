@@ -130,6 +130,27 @@ def _texture_variants(paths: GamePaths, relative: str | None) -> list[str]:
     return sorted(variants, key=sort_key)
 
 
+def _bound_rect(data: dict[str, str]) -> tuple[float, float, float, float] | None:
+    rect = _parse_rect(data.get("bound_rect"))
+    if rect is not None:
+        return rect
+    try:
+        x1 = float(data["x1"])
+        x2 = float(data["x2"])
+        z1 = float(data["z1"])
+        z2 = float(data["z2"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return (x1, z1, x2, z2)
+
+
+def _choose_texture(paths: GamePaths, *values: str | None) -> str | None:
+    for value in values:
+        if value and paths.texture_file(value) is not None:
+            return value
+    return next((value for value in values if value), None)
+
+
 def read_level_maps(paths: GamePaths, level_names: list[str]) -> dict:
     path = paths.config_dir / "game_maps_single.ltx"
     if not path.is_file():
@@ -142,13 +163,27 @@ def read_level_maps(paths: GamePaths, level_names: list[str]) -> dict:
     levels: dict[str, LevelMap] = {}
     for name in level_names:
         section = ini.get(name.lower(), {})
+        known_indoor = name in INDOOR_PARENTS
+        level_ltx = paths.level_dir(name) / "level.ltx"
+        level_ini = _parse_ini(level_ltx) if level_ltx.is_file() else {}
+        level_map = level_ini.get("level_map", {})
+        bound_rect = _parse_rect(section.get("bound_rect"))
+        if bound_rect is None and not known_indoor:
+            bound_rect = _bound_rect(level_map)
+        texture = _choose_texture(
+            paths, section.get("texture"),
+            None if known_indoor else level_map.get("texture"))
+        texture_mini = _choose_texture(
+            paths, section.get("texture_mini"),
+            None if known_indoor else level_map.get("texture_mini"))
         item = LevelMap(
             name=name,
-            bound_rect=_parse_rect(section.get("bound_rect")),
-            global_rect=_parse_rect(section.get("global_rect")),
-            texture=section.get("texture") or None,
-            texture_mini=section.get("texture_mini") or None,
-            raw=section,
+            bound_rect=bound_rect,
+            global_rect=_parse_rect(section.get("global_rect"))
+            or _parse_rect(level_map.get("global_rect")),
+            texture=texture,
+            texture_mini=texture_mini,
+            raw={**level_map, **section},
         )
         for texture in (item.texture, item.texture_mini):
             for variant in _texture_variants(paths, texture):

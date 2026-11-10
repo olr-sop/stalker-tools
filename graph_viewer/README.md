@@ -78,6 +78,23 @@ python tools\stalker_tools\graph_viewer\main.py --gamedata D:\Games\STALKER
 
 Если у уровня несколько текстур миникарты (`texture`/`texture_mini` и файлы
 `#0`, `#1`, …), в подразделе «Уровень» появляется селектор текстуры.
+
+### Оригинальная трилогия
+
+Поддерживаются SoC, CS и CoP:
+
+- выбор папки игры, `gamedata`, `gamedata_original`/`gamedata_orig`;
+- `config` и `configs`;
+- отдельный `game.graph` (SoC) и встроенный chunk 4 в `all.spawn`
+  (CS/CoP);
+- версии `all.spawn` 118/124/128 (включая `m_gameType` и CoP
+  trader-префикс);
+- имена граф-поинтов из `level.spawn` обоих форматов;
+- CS/CoP-карты из `levels/<level>/level.ltx` (`[level_map]`);
+- глобальная карта `ui\ui_global_map` из `game_maps_single.ltx`;
+- ST-конфиги через inline custom data и `cfg =` (CoP).
+
+Подробный ресёрч: `docs/ai/original_trilogy.md`.
 | **Все графы** | все уровни сразу в сетке; внутри каждого — его гейм-граф, между уровнями — переходы стрелками |
 | **Карта уровней** | только топология: узлы уровней и направленные связи, без геометрии; быстрый аудит связности |
 
