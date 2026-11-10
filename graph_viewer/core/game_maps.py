@@ -152,10 +152,15 @@ def _choose_texture(paths: GamePaths, *values: str | None) -> str | None:
 
 
 def read_level_maps(paths: GamePaths, level_names: list[str]) -> dict:
-    path = paths.config_dir / "game_maps_single.ltx"
-    if not path.is_file():
+    configs = paths.map_configs
+    if not configs:
         return {"global_map": None, "levels": {}}
-    ini = _parse_ini(path)
+    # Base game config first, mod config last: mod values win, but levels
+    # missing from a partial overlay config still come from the base game.
+    ini: dict[str, dict[str, str]] = {}
+    for config in reversed(configs):
+        for section, values in _parse_ini(config).items():
+            ini.setdefault(section, {}).update(values)
     global_section = ini.get("global_map", {})
     global_bound = _parse_rect(global_section.get("bound_rect"))
     global_texture = global_section.get("texture")
@@ -164,7 +169,11 @@ def read_level_maps(paths: GamePaths, level_names: list[str]) -> dict:
     for name in level_names:
         section = ini.get(name.lower(), {})
         known_indoor = name in INDOOR_PARENTS
-        level_ltx = paths.level_dir(name) / "level.ltx"
+        level_ltx = next(
+            (directory / name / "level.ltx" for directory in paths.levels_dirs
+             if (directory / name / "level.ltx").is_file()),
+            paths.level_dir(name) / "level.ltx",
+        )
         level_ini = _parse_ini(level_ltx) if level_ltx.is_file() else {}
         level_map = level_ini.get("level_map", {})
         bound_rect = _parse_rect(section.get("bound_rect"))

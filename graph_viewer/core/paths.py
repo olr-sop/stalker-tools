@@ -183,6 +183,7 @@ class GamePaths:
     game_root: Path | None = None
     fsgame: Path | None = None
     fs_paths: dict[str, Path] = field(default_factory=dict)
+    fallback_gamedata: Path | None = None
 
     @classmethod
     def from_value(cls, value: str | Path) -> "GamePaths":
@@ -291,8 +292,40 @@ class GamePaths:
         return self.gamedata / "config"
 
     @property
+    def config_dirs(self) -> list[Path]:
+        """Config folders of the mod plus a compatible base gamedata."""
+        candidates = [self.config_dir]
+        if self.fallback_gamedata is not None:
+            for name in ("config", "configs"):
+                candidate = self.fallback_gamedata / name
+                if candidate.is_dir() and (candidate / "system.ltx").is_file():
+                    candidates.append(candidate)
+        return self._unique(candidates)
+
+    @property
+    def map_configs(self) -> list[Path]:
+        result: list[Path] = []
+        for config in self.config_dirs:
+            candidate = config / "game_maps_single.ltx"
+            if candidate.is_file():
+                result.append(candidate)
+        return self._unique(result)
+
+    @property
+    def map_config(self) -> Path | None:
+        configs = self.map_configs
+        return configs[0] if configs else None
+
+    @property
     def creatures_dir(self) -> Path:
         return self.config_dir / "creatures"
+
+    @property
+    def levels_dirs(self) -> list[Path]:
+        candidates = [self.levels_dir]
+        if self.fallback_gamedata is not None:
+            candidates.append(self.fallback_gamedata / "levels")
+        return [path for path in self._unique(candidates) if path.is_dir()]
 
     @property
     def levels_dir(self) -> Path:
@@ -318,6 +351,7 @@ class GamePaths:
         candidates = [
             self.fs_path("$game_textures$"),
             self.gamedata / "textures",
+            self.fallback_gamedata / "textures" if self.fallback_gamedata else None,
             workspace / "gamedata_unpack_patch4" / "textures",
             workspace / "textures",
             self.game_root / "textures" if self.game_root else None,
@@ -385,11 +419,18 @@ class GamePaths:
     def level_dir(self, level_name: str) -> Path:
         return self.levels_dir / level_name
 
+    def _level_file(self, level_name: str, filename: str) -> Path:
+        for levels_dir in self.levels_dirs:
+            candidate = levels_dir / level_name / filename
+            if candidate.is_file():
+                return candidate
+        return self.level_dir(level_name) / filename
+
     def level_ai(self, level_name: str) -> Path:
-        return self.level_dir(level_name) / "level.ai"
+        return self._level_file(level_name, "level.ai")
 
     def level_gct(self, level_name: str) -> Path:
-        return self.level_dir(level_name) / "level.gct"
+        return self._level_file(level_name, "level.gct")
 
     def level_spawn(self, level_name: str) -> Path:
-        return self.level_dir(level_name) / "level.spawn"
+        return self._level_file(level_name, "level.spawn")

@@ -47,17 +47,182 @@ from shared.settings import load_settings, save_settings
 SETTINGS_PATH = TOOL_DIR / "settings.json"
 
 
+def _graph_header(path: Path) -> tuple[int, int, int, bytes] | None:
+    """Read version, vertex count, level count and GUID without full parsing."""
+    try:
+        head = path.read_bytes()[:28]
+    except OSError:
+        return None
+    if len(head) < 28:
+        return None
+    version = head[0]
+    vertex_count = int.from_bytes(head[1:3], "little")
+    level_count = head[27]
+    guid = head[11:27]
+    return version, vertex_count, level_count, guid
+
+
+def _spawn_game_guid(spawn: Path) -> bytes | None:
+    """GUID of the game graph the spawn was built against (chunk 0)."""
+    try:
+        with spawn.open("rb") as handle:
+            head = handle.read(8)
+            if len(head) < 8:
+                return None
+            chunk_id = int.from_bytes(head[:4], "little")
+            size = int.from_bytes(head[4:8], "little")
+            if chunk_id != 0 or size < 36 or size > 4096:
+                return None
+            data = handle.read(size)
+    except OSError:
+        return None
+    return data[20:36] if len(data) >= 36 else None
+
+
+def _candidate_gamedatas(paths: GamePaths) -> list[Path]:
+    """Nearby gamedata folders that can provide overlay resources."""
+    roots: list[Path] = []
+    game_root = paths.game_root or paths.gamedata.parent
+    for base in (game_root, game_root.parent):
+        if base not in roots:
+            roots.append(base)
+        try:
+            children = list(base.iterdir())
+        except OSError:
+            continue
+        for child in children:
+            if child.is_dir() and child not in roots:
+                roots.append(child)
+    result: list[Path] = []
+    seen: set[Path] = set()
+    for root in roots:
+        candidates = [root / "gamedata"]
+        try:
+            candidates.extend(
+                child for child in root.iterdir()
+                if child.is_dir() and child.name.lower().startswith("gamedata")
+            )
+        except OSError:
+            pass
+        for candidate in candidates:
+            try:
+                resolved = candidate.resolve()
+            except OSError:
+                continue
+            if resolved in seen or not candidate.is_dir():
+                continue
+            seen.add(resolved)
+            result.append(resolved)
+    return result
+
+
+def _find_compatible_gamedata(paths: GamePaths,
+                              target: bytes | None) -> Path | None:
+    """Find the base gamedata whose graph GUID matches *target*."""
+    if target is None:
+        return None
+    current = paths.gamedata.resolve()
+    current_levels = 0
+    current_levels_dir = paths.gamedata / "levels"
+    if current_levels_dir.is_dir():
+        try:
+            current_levels = sum(
+                1 for item in current_levels_dir.iterdir() if item.is_dir())
+        except OSError:
+            pass
+    candidates: list[tuple[int, int, Path]] = []
+    for candidate in _candidate_gamedatas(paths):
+        if candidate == current:
+            continue
+        graph = candidate / "game.graph"
+        guid = _graph_header(graph)[3] if graph.is_file() else None
+        if guid is None:
+            spawn_file = candidate / "spawns" / "all.spawn"
+            guid = _spawn_game_guid(spawn_file) if spawn_file.is_file() else None
+        if guid != target:
+            continue
+        levels_dir = candidate / "levels"
+        level_count = 0
+        if levels_dir.is_dir():
+            try:
+                level_count = sum(1 for item in levels_dir.iterdir() if item.is_dir())
+            except OSError:
+                pass
+        # Never replace a more complete mod gamedata with an overlay/base one.
+        if level_count <= current_levels:
+            continue
+        candidates.append((level_count, 1 if (candidate / "config").is_dir()
+                           or (candidate / "configs").is_dir() else 0, candidate))
+    if not candidates:
+        return None
+    candidates.sort(reverse=True)
+    return candidates[0][2]
+
+
+def _find_compatible_game_graph(paths: GamePaths, spawn: Path) -> Path | None:
+    """Find a nearby game.graph whose GUID matches the spawn header.
+
+    Overlay mods often ship only ``gamedata`` and rely on the base game's
+    ``game.graph``.  The GUID in all.spawn chunk 0 identifies the exact graph
+    the spawn was built against, so a graph from a sibling game installation
+    can be used safely when it matches.
+    """
+    target = _spawn_game_guid(spawn)
+    if target is None:
+        return None
+    candidates: dict[Path, tuple[int, int, int]] = {}
+    for gamedata in _candidate_gamedatas(paths):
+        candidate = gamedata / "game.graph"
+        if not candidate.is_file():
+            continue
+        try:
+            resolved = candidate.resolve()
+        except OSError:
+            continue
+        header = _graph_header(resolved)
+        if header is None or header[3] != target:
+            continue
+        candidates[resolved] = (
+            header[1], header[2], resolved.stat().st_size)
+    if not candidates:
+        return None
+    # Prefer the most complete graph (largest vertex/level count).  Base-game
+    # copies are identical in practice; a mod-specific smaller graph must not
+    # shadow the full one.
+    return max(candidates, key=lambda item: candidates[item])
+
+
 def load_game_graph(paths: GamePaths) -> GameGraph:
     """Load game.graph, or its embedded copy from all.spawn chunk 4."""
     if paths.game_graph.is_file():
-        return read_game_graph(paths.game_graph)
+        graph = read_game_graph(paths.game_graph)
+        header = _graph_header(paths.game_graph)
+        if header is not None:
+            fallback = _find_compatible_gamedata(paths, header[3])
+            if fallback is not None:
+                paths.fallback_gamedata = fallback
+        return graph
     spawn = paths.spawn_file
     if spawn is not None:
         embedded = read_all_spawn_chunk(spawn, 4)
         if embedded:
-            return read_game_graph_bytes(embedded, spawn)
+            graph = read_game_graph_bytes(embedded, spawn)
+            fallback = _find_compatible_gamedata(
+                paths, _spawn_game_guid(spawn))
+            if fallback is not None:
+                paths.fallback_gamedata = fallback
+            return graph
+        fallback = _find_compatible_game_graph(paths, spawn)
+        if fallback is not None:
+            fallback_gamedata = fallback.parent
+            if (fallback_gamedata / "config").is_dir() or (
+                    fallback_gamedata / "configs").is_dir():
+                paths.fallback_gamedata = fallback_gamedata
+            return read_game_graph(fallback)
     raise FileNotFoundError(
         "game.graph not found and all.spawn has no embedded game graph")
+
+
 
 
 @dataclass
@@ -251,7 +416,9 @@ class ViewerState:
         if name not in files:
             raise ValueError(f"spawn not found: {name}")
         self.active_spawn_name = name
+        self._spawn_cache.clear()
         self._smart_terrains = None
+        self._simulation = None
         self._spawn_objects = None
         return self.spawns()
 
@@ -262,7 +429,6 @@ class ViewerState:
         ``$game_config$`` folder (fallback ``gamedata/config``); absolute
         paths and ``..`` escapes are rejected.
         """
-        root = self.paths.config_dir.resolve()
         cleaned = (relative or "").strip().replace("\\", "/").lstrip("/")
         # Smart-terrain and respawner configs are stored as
         # ``config/scripts/...`` or ``configs/scripts/...``; strip the
@@ -272,10 +438,20 @@ class ViewerState:
                              count=1, flags=re.IGNORECASE)
         if not cleaned:
             raise ValueError("path is required")
-        target = (root / cleaned).resolve()
-        if not target.is_relative_to(root):
-            raise ValueError("config path escapes the config directory")
-        if not target.is_file():
+        target = None
+        escaped = False
+        for config_dir in self.paths.config_dirs:
+            root = config_dir.resolve()
+            candidate = (root / cleaned).resolve()
+            if not candidate.is_relative_to(root):
+                escaped = True
+                continue
+            if candidate.is_file():
+                target = candidate
+                break
+        if target is None:
+            if escaped:
+                raise ValueError("config path escapes the config directory")
             raise FileNotFoundError(f"config file not found: {cleaned}")
         data = target.read_bytes()
         if data.startswith((b"\xff\xfe", b"\xfe\xff")):
@@ -376,8 +552,11 @@ class ViewerState:
         include = (raw.get("include") or self._custom_include(custom)
                    or self._custom_cfg(custom))
         inline = raw.get("inline") or custom
+        fallback = (self.paths.config_dirs[1]
+                    if len(self.paths.config_dirs) > 1 else None)
         return read_config_sections(
-            self.paths.gamedata, include, inline, self.paths.config_dir)
+            self.paths.gamedata, include, inline, self.paths.config_dir,
+            fallback)
 
     def _make_smart_terrain(self, raw: dict) -> dict:
         sections, source = self._config_for_raw(raw)
@@ -483,32 +662,33 @@ class ViewerState:
         parents: dict[str, str] = {}
         section_re = re.compile(r"^\[([^\]]+)\](?::([^\]]+))?\s*$")
         try:
-            files = self.paths.config_dir.rglob("*.ltx")
-            for ltx in files:
-                try:
-                    text = ltx.read_bytes().decode("cp1251", "replace")
-                except OSError:
-                    continue
-                current = None
-                for raw_line in text.splitlines():
-                    line = raw_line.split(";", 1)[0].strip()
-                    if not line:
+            for config_dir in self.paths.config_dirs:
+                files = config_dir.rglob("*.ltx")
+                for ltx in files:
+                    try:
+                        text = ltx.read_bytes().decode("cp1251", "replace")
+                    except OSError:
                         continue
-                    match = section_re.match(line)
-                    if match:
-                        current = match.group(1).strip().lower()
-                        parent = (match.group(2) or "").strip().lower()
-                        if parent:
-                            parents[current] = parent
-                        continue
-                    if current is None or "=" not in line:
-                        continue
-                    key, value = line.split("=", 1)
-                    if key.strip().lower() != "$spawn":
-                        continue
-                    value = value.strip().strip('"').replace("\\", "/")
-                    if value:
-                        paths[current] = value
+                    current = None
+                    for raw_line in text.splitlines():
+                        line = raw_line.split(";", 1)[0].strip()
+                        if not line:
+                            continue
+                        match = section_re.match(line)
+                        if match:
+                            current = match.group(1).strip().lower()
+                            parent = (match.group(2) or "").strip().lower()
+                            if parent:
+                                parents.setdefault(current, parent)
+                            continue
+                        if current is None or "=" not in line:
+                            continue
+                        key, value = line.split("=", 1)
+                        if key.strip().lower() != "$spawn":
+                            continue
+                        value = value.strip().strip('"').replace("\\", "/")
+                        if value:
+                            paths.setdefault(current, value)
         except OSError:
             pass
 

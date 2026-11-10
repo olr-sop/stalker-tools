@@ -45,7 +45,53 @@ def _split_names(value: str) -> list[str]:
     return [item for item in _NAME_SPLIT_RE.split(_clean_value(value)) if item]
 
 
-def _resolve_config(config_dir: Path, relative: str) -> Path | None:
+def _config_roots(paths) -> list[Path]:
+    roots = list(getattr(paths, "config_dirs", []) or [])
+    if not roots:
+        roots = [paths.config_dir]
+    return roots
+
+
+def _script_dirs(paths) -> list[Path]:
+    roots = [paths.gamedata / "scripts"]
+    fallback = getattr(paths, "fallback_gamedata", None)
+    if fallback is not None:
+        roots.append(fallback / "scripts")
+    return roots
+
+
+def _find_script(paths, name: str) -> Path | None:
+    for root in _script_dirs(paths):
+        candidate = root / name
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _find_config(paths, relative: str) -> Path | None:
+    for root in _config_roots(paths):
+        candidate = root / relative
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _load_config(paths, relative: str) -> dict[str, Any]:
+    path = _find_config(paths, relative)
+    if path is None:
+        return {"sections": {}, "sources": []}
+    return _load_ltx(path, path.parent.parent)
+
+
+def _resolve_config(paths, relative: str) -> Path | None:
+    for root in _config_roots(paths):
+        candidate = _resolve_config_in(root, relative)
+        if candidate is not None:
+            return candidate
+    return None
+
+
+def _resolve_config_in(config_dir: Path, relative: str) -> Path | None:
     relative = relative.replace("\\", "/").strip().lstrip("/")
     if not relative:
         return None
@@ -223,15 +269,16 @@ def _has_squad_data(values: dict[str, str]) -> bool:
 
 def _read_cs(paths, smart_items: list[dict],
              spawn_records: list[dict]) -> dict[str, Any]:
-    scripts = paths.gamedata / "scripts"
-    config_dir = paths.config_dir
-    board_text = _read_text(scripts / "sim_board.script")
+    board_path = _find_script(paths, "sim_board.script")
+    board_text = _read_text(board_path) if board_path is not None else ""
     level_clusters = _lua_map(board_text, "sim_level_cluster")
     faction_fights = _lua_map(board_text, "sim_fight")
     squad_by_level = _lua_map(board_text, "squad_by_level")
 
-    squad_file = config_dir / "misc" / "squad_descr.ltx"
-    loaded = _load_ltx(squad_file, config_dir)
+    squad_file = _find_config(paths, "misc/squad_descr.ltx")
+    config_root = squad_file.parent.parent if squad_file else paths.config_dir
+    loaded = _load_ltx(squad_file, config_root) if squad_file else {
+        "sections": {}, "sources": []}
     resolved = _resolve_all(loaded["sections"])
     squad_templates = [
         _squad_template(name, values)
@@ -250,10 +297,10 @@ def _read_cs(paths, smart_items: list[dict],
         custom = parse_ltx_sections(record.get("custom", ""))
         faction = custom.get("faction", {})
         settings = faction.get("settings", "")
-        settings_path = _resolve_config(config_dir, settings)
+        settings_path = _resolve_config(paths, settings)
         starts: list[dict] = []
         if settings_path is not None:
-            settings_loaded = _load_ltx(settings_path, config_dir)
+            settings_loaded = _load_ltx(settings_path, settings_path.parent.parent)
             sources.extend(settings_loaded["sources"])
             start_section = settings_loaded["sections"].get("start_position", {})
             for squad_name, value in start_section.get("lines", []):
@@ -308,12 +355,10 @@ def _read_cs(paths, smart_items: list[dict],
 
 
 def _read_cop(paths, smart_items: list[dict]) -> dict[str, Any]:
-    config_dir = paths.config_dir
-    misc = config_dir / "misc"
-    simulation = _load_ltx(misc / "simulation.ltx", config_dir)
-    props_loaded = _load_ltx(misc / "simulation_objects_props.ltx", config_dir)
-    behaviour_loaded = _load_ltx(misc / "squad_behaviours.ltx", config_dir)
-    squad_loaded = _load_ltx(misc / "squad_descr.ltx", config_dir)
+    simulation = _load_config(paths, "misc/simulation.ltx")
+    props_loaded = _load_config(paths, "misc/simulation_objects_props.ltx")
+    behaviour_loaded = _load_config(paths, "misc/squad_behaviours.ltx")
+    squad_loaded = _load_config(paths, "misc/squad_descr.ltx")
     sources = sorted(set(
         simulation["sources"] + props_loaded["sources"]
         + behaviour_loaded["sources"] + squad_loaded["sources"]))
@@ -380,8 +425,7 @@ def _read_cop(paths, smart_items: list[dict]) -> dict[str, Any]:
 def read_simulation(paths, smart_items: list[dict],
                     spawn_records: list[dict]) -> dict[str, Any]:
     """Return the settlement layer for the active gamedata."""
-    scripts = paths.gamedata / "scripts"
-    if not (scripts / "sim_board.script").is_file():
+    if _find_script(paths, "sim_board.script") is None:
         return {
             "mode": "none",
             "engine": "",
@@ -396,9 +440,9 @@ def read_simulation(paths, smart_items: list[dict],
             "behaviour_templates": {},
             "sources": [],
         }
-    if (scripts / "simulation_objects.script").is_file():
+    if _find_script(paths, "simulation_objects.script") is not None:
         return _read_cop(paths, smart_items)
-    if (scripts / "sim_faction.script").is_file():
+    if _find_script(paths, "sim_faction.script") is not None:
         return _read_cs(paths, smart_items, spawn_records)
     return {
         "mode": "unknown",

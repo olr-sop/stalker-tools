@@ -96,7 +96,9 @@ python tools\stalker_tools\graph_viewer\main.py --gamedata D:\Games\STALKER
 - глобальная карта `ui\ui_global_map` из `game_maps_single.ltx`;
 - ST-конфиги через inline custom data и `cfg =` (CoP);
 - заселение CS/CoP через `sim_board`: цели смартов, стартовые отряды и
-  приоритеты CoP в инспекторе ST; слой «цели ST» для CS.
+  приоритеты CoP в инспекторе ST; слой «цели ST» для CS;
+- моды-оверлеи: `game.graph` и недостающие уровни/карты/текстуры ищутся
+  в соседней базовой gamedata по GUID из `all.spawn`.
 
 Подробный ресёрч: `docs/ai/original_trilogy.md`.
 | **Все графы** | все уровни сразу в сетке; внутри каждого — его гейм-граф, между уровнями — переходы стрелками |

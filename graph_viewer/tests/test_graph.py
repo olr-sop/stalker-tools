@@ -33,6 +33,7 @@ from core.smart_terrain import (  # noqa: E402
 )
 from core.simulation import read_simulation  # noqa: E402
 from core.texture_cache import TextureCache, sha256_file  # noqa: E402
+from server import _find_compatible_game_graph  # noqa: E402
 
 
 class GraphParsingTest(unittest.TestCase):
@@ -396,6 +397,65 @@ class SimulationParsingTest(unittest.TestCase):
             gamedata = self._gamedata(Path(temporary))
             payload = read_simulation(GamePaths(gamedata), [], [])
             self.assertEqual(payload["mode"], "none")
+
+
+class OverlayFallbackTest(unittest.TestCase):
+    GUID = bytes(range(16))
+
+    def _spawn_with_guid(self, path: Path, guid: bytes) -> None:
+        body = bytearray(44)
+        body[0:4] = (8).to_bytes(4, "little")
+        body[20:36] = guid
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(struct.pack("<II", 0, len(body)) + body)
+
+    def _graph_with_guid(self, path: Path, guid: bytes) -> None:
+        header = bytearray(28)
+        header[0] = 8
+        header[1:3] = (3512).to_bytes(2, "little")
+        header[11:27] = guid
+        header[27] = 29
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(header)
+
+    def test_overlay_uses_matching_base_game_graph(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            mod = root / "mod" / "gamedata"
+            spawn = mod / "spawns" / "all.spawn"
+            self._spawn_with_guid(spawn, self.GUID)
+            base_graph = root / "base" / "gamedata" / "game.graph"
+            self._graph_with_guid(base_graph, self.GUID)
+            paths = GamePaths(mod)
+            self.assertEqual(
+                _find_compatible_game_graph(paths, spawn), base_graph.resolve())
+
+    def test_overlay_rejects_foreign_graph_guid(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            mod = root / "mod" / "gamedata"
+            spawn = mod / "spawns" / "all.spawn"
+            self._spawn_with_guid(spawn, self.GUID)
+            base_graph = root / "base" / "gamedata" / "game.graph"
+            self._graph_with_guid(base_graph, bytes(range(16, 32)))
+            paths = GamePaths(mod)
+            self.assertIsNone(_find_compatible_game_graph(paths, spawn))
+
+    def test_base_gamedata_fallback_for_maps_and_levels(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            mod = root / "mod" / "gamedata"
+            (mod / "config").mkdir(parents=True)
+            (mod / "config" / "system.ltx").write_text("[root]\n", encoding="cp1251")
+            base = root / "base" / "gamedata"
+            (base / "config").mkdir(parents=True)
+            (base / "config" / "system.ltx").write_text("[root]\n", encoding="cp1251")
+            (base / "config" / "game_maps_single.ltx").write_text(
+                "[global_map]\nbound_rect = 0,0,1024,2048\n", encoding="cp1251")
+            (base / "levels" / "l01_escape").mkdir(parents=True)
+            paths = GamePaths(mod, fallback_gamedata=base)
+            self.assertEqual(paths.map_config, base / "config" / "game_maps_single.ltx")
+            self.assertIn(base / "levels", paths.levels_dirs)
 
 
 class EmbeddedCrossTableTest(unittest.TestCase):
