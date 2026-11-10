@@ -40,6 +40,7 @@ from core.smart_terrain import (
     read_spawn_respawners,
     read_spawn_smart_terrains,
 )
+from core.simulation import read_simulation
 from core.texture_cache import TextureCache, sha256_file
 from shared.settings import load_settings, save_settings
 
@@ -83,6 +84,7 @@ class ViewerState:
         self._level_files: dict[str, dict] = {}
         self._maps: dict | None = None
         self._smart_terrains: dict | None = None
+        self._simulation: dict | None = None
         self._spawn_objects: dict | None = None
         self._section_paths: dict[str, str] | None = None
         self._textures: dict[tuple[str, str | None, str | None], tuple[str, bytes]] = {}
@@ -106,6 +108,7 @@ class ViewerState:
             self._level_files.clear()
             self._maps = None
             self._smart_terrains = None
+            self._simulation = None
             self._spawn_objects = None
             self._section_paths = None
             self._textures.clear()
@@ -393,6 +396,20 @@ class ViewerState:
             capacity = parse_number(config.get("max_population"))
         if capacity is None:
             capacity = parse_number(config.get("max_count"))
+        targets = [
+            part.strip() for part in config.get("targets", "").split(",")
+            if part.strip()
+        ]
+        sim_keys = (
+            "sim_type", "squad_id", "squad_capacity", "respawn_sector",
+            "respawn_radius", "important_point", "mutant_lair", "no_mutant",
+            "forbidden_point", "def_restr", "att_restr", "safe_restr",
+            "spawn_point", "sim_avail", "max_population", "behaviour",
+        )
+        sim = {
+            key: config[key] for key in sim_keys
+            if config.get(key) not in (None, "")
+        }
         return {
             "id": raw.get("id"),
             "spawn_id": raw.get("spawn_id"),
@@ -411,6 +428,8 @@ class ViewerState:
             "stay": config.get("stay", ""),
             "groups": config.get("groups", ""),
             "cond": config.get("cond", ""),
+            "targets": targets,
+            "sim": sim,
             "config": source,
             "include": raw.get("include") or self._custom_include(raw.get("custom", "")),
         }
@@ -696,28 +715,14 @@ class ViewerState:
         self._smart_terrains = payload
         return payload
 
-        # Smart terrains can reference a respawner by name (for artifact boxes,
-        # inventory respawns and similar setups).
-        respawner_by_name = {item["name"]: item for item in respawner_items}
-        for item in st_items:
-            linked = respawner_by_name.get(item["respawn"])
-            item["respawn_config"] = linked["config"] if linked else ""
-
-        counts: dict[str, int] = {}
-        for item in st_items:
-            key = item["type"] or "unknown"
-            counts[key] = counts.get(key, 0) + 1
-
-        payload = {
-            "smart_terrains": st_items,
-            "respawners": respawner_items,
-            "counts": {
-                "smart_terrains": len(st_items),
-                "respawners": len(respawner_items),
-                "by_type": counts,
-            },
-        }
-        self._smart_terrains = payload
+    def simulation(self) -> dict:
+        """Return CS/CoP sim-board settlement data (empty for OLR/SoC)."""
+        if self._simulation is not None:
+            return self._simulation
+        records = self._spawn_records() if self._active_spawn_file() is not None else []
+        payload = read_simulation(
+            self.paths, self.smart_terrains()["smart_terrains"], records)
+        self._simulation = payload
         return payload
 
     def texture(self, kind: str, level_name: str | None = None,
@@ -929,6 +934,9 @@ class ViewerHandler(BaseHTTPRequestHandler):
                 return
             if path == "/api/smart_terrains":
                 self._json(self.state.smart_terrains())
+                return
+            if path == "/api/simulation":
+                self._json(self.state.simulation())
                 return
             if path == "/api/spawn_objects":
                 self._json(self.state.spawn_objects())

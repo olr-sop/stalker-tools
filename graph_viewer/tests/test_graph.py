@@ -31,6 +31,7 @@ from core.smart_terrain import (  # noqa: E402
     read_spawn_respawners,
     read_spawn_smart_terrains,
 )
+from core.simulation import read_simulation  # noqa: E402
 from core.texture_cache import TextureCache, sha256_file  # noqa: E402
 
 
@@ -281,6 +282,120 @@ class GraphParsingTest(unittest.TestCase):
             decoded = decode_dds(level)
             self.assertEqual((decoded.width, decoded.height), (1024, 1024))
             self.assertIn(decoded.fourcc, {"DXT3", "DXT5"})
+
+
+class SimulationParsingTest(unittest.TestCase):
+    def _gamedata(self, root: Path) -> Path:
+        gamedata = root / "gamedata"
+        (gamedata / "scripts").mkdir(parents=True)
+        (gamedata / "configs" / "misc").mkdir(parents=True)
+        return gamedata
+
+    def test_clear_sky_start_squads_and_targets(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            gamedata = self._gamedata(Path(temporary))
+            scripts = gamedata / "scripts"
+            (scripts / "sim_board.script").write_text(
+                "sim_level_cluster = {\n"
+                "  test_level = 2,\n"
+                "}\n"
+                "sim_fight = {\n"
+                "  stalker = \"bandit\",\n"
+                "}\n",
+                encoding="cp1251",
+            )
+            (scripts / "sim_faction.script").write_text("", encoding="cp1251")
+            misc = gamedata / "configs" / "misc"
+            (misc / "squad_descr.ltx").write_text(
+                "#include \"squad_descr_test.ltx\"\n", encoding="cp1251")
+            (misc / "squad_descr_test.ltx").write_text(
+                "[test_squad]\n"
+                "faction = stalker\n"
+                "npc = a, b\n"
+                "target_smart = smart_b\n",
+                encoding="cp1251",
+            )
+            (misc / "faction_test.ltx").write_text(
+                "[start_position]\n"
+                "test_squad = smart_a, smart_a\n",
+                encoding="cp1251",
+            )
+            paths = GamePaths(gamedata)
+            records = [{
+                "section": "sim_faction",
+                "name": "test_faction",
+                "level_name": "test_level",
+                "custom": "[faction]\r\n"
+                          "name = stalker\r\n"
+                          "base_smart = smart_a\r\n"
+                          "settings = misc\\faction_test.ltx\r\n",
+            }]
+            smart_items = [
+                {"name": "smart_a", "level_name": "test_level",
+                 "targets": ["smart_b"]},
+                {"name": "smart_b", "level_name": "test_level", "targets": []},
+            ]
+            payload = read_simulation(paths, smart_items, records)
+            self.assertEqual(payload["mode"], "cs")
+            self.assertEqual(payload["level_clusters"], {"test_level": "2"})
+            self.assertEqual(payload["faction_fights"], {"stalker": "bandit"})
+            self.assertEqual(payload["factions"][0]["start_squads"], 2)
+            self.assertEqual(len(payload["start_positions"]["smart_a"]), 2)
+            self.assertEqual(payload["links"][0]["target"], "smart_b")
+            self.assertFalse(payload["links"][0]["missing"])
+            self.assertEqual(payload["squad_templates"][0]["target_smart"], "smart_b")
+
+    def test_call_of_pripyat_start_positions_and_props(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            gamedata = self._gamedata(Path(temporary))
+            scripts = gamedata / "scripts"
+            (scripts / "sim_board.script").write_text("", encoding="cp1251")
+            (scripts / "simulation_objects.script").write_text("", encoding="cp1251")
+            misc = gamedata / "configs" / "misc"
+            (misc / "simulation.ltx").write_text(
+                "[start_position_zaton]\n"
+                "test_squad = zat_a\n"
+                "test_squad = zat_a\n",
+                encoding="cp1251",
+            )
+            (misc / "squad_descr.ltx").write_text(
+                "[test_squad]:online_offline_group\n"
+                "faction = stalker\n"
+                "npc_random = a, b\n"
+                "npc_in_squad = 2, 3\n",
+                encoding="cp1251",
+            )
+            (misc / "simulation_objects_props.ltx").write_text(
+                "[default]\n"
+                "base = 0\n"
+                "resource = 0\n"
+                "[default_base]:default\n"
+                "base = 2\n"
+                "[zat_a]:default_base\n"
+                "sim_avail = true\n",
+                encoding="cp1251",
+            )
+            (misc / "squad_behaviours.ltx").write_text(
+                "[default_behaviour]\n"
+                "base = 1\n"
+                "[stalker]:default_behaviour\n",
+                encoding="cp1251",
+            )
+            paths = GamePaths(gamedata)
+            smart_items = [{"name": "zat_a", "level_name": "zaton", "targets": []}]
+            payload = read_simulation(paths, smart_items, [])
+            self.assertEqual(payload["mode"], "cop")
+            self.assertEqual(len(payload["start_positions"]["zat_a"]), 2)
+            self.assertEqual(payload["smart_props"]["zat_a"]["base"], 2)
+            self.assertEqual(payload["smart_props"]["zat_a"]["sim_avail"], "true")
+            self.assertEqual(payload["behaviour_templates"]["stalker"]["base"], 1)
+            self.assertEqual(payload["squad_templates"][0]["faction"], "stalker")
+
+    def test_gulag_gamedata_has_no_sim_board(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            gamedata = self._gamedata(Path(temporary))
+            payload = read_simulation(GamePaths(gamedata), [], [])
+            self.assertEqual(payload["mode"], "none")
 
 
 class EmbeddedCrossTableTest(unittest.TestCase):

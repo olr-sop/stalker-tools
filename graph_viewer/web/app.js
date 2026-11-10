@@ -53,6 +53,7 @@ const state = {
   mapLevelLabels: [],
   smartTerrains: [],
   smartByName: new Map(),
+  simulation: null,
   respawners: [],
   spawnObjects: [],
   spawnCounts: null,
@@ -107,6 +108,7 @@ const state = {
     showRespawnLabels: false,
     showSpawnLabels: false,
     showSmartTerrains: false,
+    showSimLinks: false,
     showRespawners: false,
     showVertices: true,
     showEdges: true,
@@ -239,6 +241,7 @@ function readStyleControls() {
   style.showRespawnLabels = $('show-respawn-labels').checked;
   style.showSpawnLabels = $('show-spawn-labels').checked;
   style.showSmartTerrains = $('show-smart-terrains').checked;
+  style.showSimLinks = $('show-sim-links').checked;
   style.showRespawners = $('show-respawners').checked;
   style.showVertices = $('show-vertices').checked;
   style.showEdges = $('show-edges').checked;
@@ -299,6 +302,7 @@ function applyStyleControls() {
   $('show-respawn-labels').checked = !!style.showRespawnLabels;
   $('show-spawn-labels').checked = !!style.showSpawnLabels;
   $('show-smart-terrains').checked = !!style.showSmartTerrains;
+  $('show-sim-links').checked = !!style.showSimLinks;
   $('show-respawners').checked = !!style.showRespawners;
   $('show-vertices').checked = !!style.showVertices;
   $('show-edges').checked = !!style.showEdges;
@@ -616,6 +620,11 @@ async function boot() {
       toast(`Смарт-террейны не загружены: ${error.message}`);
     }
     try {
+      await loadSimulation();
+    } catch (error) {
+      console.warn('simulation:', error);
+    }
+    try {
       await loadSpawnObjects();
     } catch (error) {
       console.warn('spawn objects:', error);
@@ -755,6 +764,26 @@ async function loadSmartTerrains() {
   buildSmartTerrainSelects();
 }
 
+async function loadSimulation() {
+  const payload = await fetchJson('/api/simulation');
+  state.simulation = payload || null;
+  const links = payload?.links || [];
+  const showSim = $('show-sim-links');
+  const label = $('sim-links-label');
+  if (showSim) {
+    showSim.disabled = !links.length;
+    if (!links.length) showSim.checked = false;
+  }
+  if (label) {
+    label.classList.toggle('muted', !links.length);
+    label.title = links.length
+      ? `Цели смарт-террейнов: ${links.length}`
+      : 'Цели смарт-террейнов есть только в CS';
+  }
+  state.style.showSimLinks = !!showSim?.checked;
+  updateLayerBadges();
+}
+
 async function loadSpawnList() {
   const payload = await fetchJson('/api/spawns');
   state.spawnFiles = payload.spawns || [];
@@ -796,6 +825,7 @@ async function selectSpawn(name) {
   showLoading('Перечитываю спавн…');
   try {
     await loadSmartTerrains();
+    await loadSimulation();
     await loadSpawnObjects();
     draw();
     toast(`Спавн: ${state.spawnFile}`);
@@ -1404,6 +1434,7 @@ function drawLevel() {
     drawFailOverlay();
   }
   drawSpawnObjects();
+  drawSimulationLinks();
   drawSmartTerrains();
   drawRespawners();
 }
@@ -2169,6 +2200,50 @@ function nearestSpawnObject(screenXValue, screenYValue, maxDistance = 9) {
   return best;
 }
 
+function drawSimulationLinks() {
+  if (!state.style.showSimLinks || !state.style.showSmartTerrains) return;
+  const links = state.simulation?.links || [];
+  if (!links.length) return;
+  const mapView = state.view === 'map';
+  ctx.save();
+  ctx.lineCap = 'round';
+  for (const link of links) {
+    if (link.missing) continue;
+    const from = state.smartByName.get(link.source);
+    const to = state.smartByName.get(link.target);
+    if (!from || !to) continue;
+    if (!mapView && from.level !== to.level) continue;
+    const start = smartTerrainScreen(from);
+    const end = smartTerrainScreen(to);
+    if (!start.visible || !end.visible) continue;
+    const active = state.selectedSmart === link.source
+      || state.selectedSmart === link.target;
+    const color = active ? 'rgba(255, 226, 130, 0.92)' : 'rgba(255, 202, 92, 0.30)';
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = Math.max(1, state.style.edgeWidth * (active ? 1.6 : 0.9));
+    ctx.beginPath();
+    ctx.moveTo(start.x, start.y);
+    ctx.lineTo(end.x, end.y);
+    ctx.stroke();
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const length = Math.hypot(dx, dy) || 1;
+    const ux = dx / length;
+    const uy = dy / length;
+    const size = active ? 6 : 4;
+    ctx.beginPath();
+    ctx.moveTo(end.x, end.y);
+    ctx.lineTo(end.x - ux * size - uy * size * 0.55,
+      end.y - uy * size + ux * size * 0.55);
+    ctx.lineTo(end.x - ux * size + uy * size * 0.55,
+      end.y - uy * size - ux * size * 0.55);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
 function drawSmartTerrains() {
   if (!state.style.showSmartTerrains || !state.smartTerrains.length) return;
   const zoom = state.view === 'map'
@@ -2513,6 +2588,7 @@ function drawMapView() {
     drawVertexNames(null);
   }
   drawSpawnObjects();
+  drawSimulationLinks();
   drawSmartTerrains();
   drawRespawners();
   drawMapLabels(indoorCells);
@@ -2808,6 +2884,9 @@ function drawMapLegend(startY) {
     }
     if (special) {
       items.push({ kind: 'circle', color: '#d29cff', label: 'особый смарт-террейн' });
+    }
+    if (state.style.showSimLinks && state.simulation?.links?.length) {
+      items.push({ kind: 'line', color: '#ffca5c', label: 'цели ST' });
     }
   }
   if (state.style.showRespawners) {
@@ -3206,6 +3285,7 @@ function drawAIMap() {
     }
   }
   drawSpawnObjects();
+  drawSimulationLinks();
   drawSmartTerrains();
   drawRespawners();
 }
@@ -3886,6 +3966,7 @@ function inspectSmartTerrain(item) {
   state.selectedRespawner = null;
   state.selectedSpawn = null;
   const cfgPath = normalizeConfigPath(item.config || '');
+  const sim = item.sim || {};
   const lines = [
     `тип: ${esc(smartTerrainTypeLabel(item.type))}`,
     `уровень: <b>${esc(item.level_name)}</b>`,
@@ -3895,6 +3976,58 @@ function inspectSmartTerrain(item) {
     `конфиг: ${esc(item.config || '—')}`,
     `ближайшая вершина: v${item.vertex} (${fmt(item.distance ?? 0)} м)`,
   ];
+  if (sim.sim_type) lines.push(`sim_type: <b>${esc(sim.sim_type)}</b>`);
+  if (sim.squad_id) lines.push(`squad_id: ${esc(sim.squad_id)}`);
+  if (sim.respawn_sector) {
+    lines.push(`respawn_sector: ${esc(sim.respawn_sector)}`
+      + (sim.respawn_radius ? ` · радиус ${esc(sim.respawn_radius)}` : ''));
+  }
+  if (sim.max_population) lines.push(`max_population: ${esc(sim.max_population)}`);
+  const flags = [];
+  for (const [key, label] of [
+    ['important_point', 'important'],
+    ['mutant_lair', 'lair'],
+    ['no_mutant', 'no_mutant'],
+    ['forbidden_point', 'forbidden'],
+  ]) {
+    if (String(sim[key] || '').toLowerCase() === 'true') flags.push(label);
+  }
+  if (flags.length) lines.push(`флаги: ${esc(flags.join(', '))}`);
+  const restrictors = [];
+  for (const [key, label] of [
+    ['def_restr', 'def'], ['att_restr', 'att'], ['safe_restr', 'safe'],
+  ]) {
+    if (sim[key]) restrictors.push(`${label}: ${sim[key]}`);
+  }
+  if (restrictors.length) lines.push(`рестрикторы: ${esc(restrictors.join(' · '))}`);
+  if (sim.spawn_point) lines.push(`spawn_point: ${esc(sim.spawn_point)}`);
+  if (sim.sim_avail) lines.push(`sim_avail: ${esc(sim.sim_avail)}`);
+  const cluster = state.simulation?.level_clusters?.[item.level_name];
+  if (cluster != null) lines.push(`кластер уровня: ${esc(cluster)}`);
+  if (item.targets?.length) {
+    lines.push(`цели: ${esc(item.targets.join(', '))}`);
+  }
+  const starts = state.simulation?.start_positions?.[item.name] || [];
+  if (starts.length) {
+    const groups = new Map();
+    for (const entry of starts) {
+      const group = groups.get(entry.squad)
+        || { ...entry, count: 0 };
+      group.count += 1;
+      groups.set(entry.squad, group);
+    }
+    const summary = [...groups.values()].map((entry) =>
+      `${entry.squad}${entry.count > 1 ? ` ×${entry.count}` : ''}`
+      + (entry.faction ? ` [${entry.faction}]` : '')).join(', ');
+    lines.push(`стартовые отряды (${starts.length}): ${esc(summary)}`);
+  }
+  const props = state.simulation?.smart_props?.[item.name.toLowerCase()];
+  if (props) {
+    const parts = ['base', 'resource', 'surge', 'lair', 'territory', 'actor', 'squad']
+      .filter((key) => props[key] != null)
+      .map((key) => `${key} ${props[key]}`);
+    if (parts.length) lines.push(`приоритеты: ${esc(parts.join(' · '))}`);
+  }
   if (cfgPath) lines.push(configSlotHtml(cfgPath));
   setInspector(`Смарт-террейн: ${item.name}`, lines);
   if (cfgPath) fillInspectorConfig(cfgPath);
@@ -4614,6 +4747,7 @@ $('spawn-refresh').addEventListener('click', async () => {
   try {
     await loadSpawnList();
     await loadSmartTerrains();
+    await loadSimulation();
     await loadSpawnObjects();
     draw();
   } catch (error) {
@@ -4623,7 +4757,7 @@ $('spawn-refresh').addEventListener('click', async () => {
 
 for (const id of ['show-level-bg', 'show-global-map', 'show-map-minimaps',
   'show-underground', 'show-game-graph', 'show-level-labels', 'show-smart-labels',
-  'show-respawn-labels', 'show-spawn-labels', 'show-smart-terrains', 'show-respawners',
+  'show-respawn-labels', 'show-spawn-labels', 'show-smart-terrains', 'show-sim-links', 'show-respawners',
   'show-spawn-objects', 'show-vertices', 'show-edges', 'show-restricted',
   'show-transitions', 'show-oneway', 'show-names',
   'ai-region', 'ai-nodes', 'ai-links', 'ai-oneway', 'ai-graph',
