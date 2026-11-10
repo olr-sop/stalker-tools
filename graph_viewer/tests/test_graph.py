@@ -32,8 +32,8 @@ from core.smart_terrain import (  # noqa: E402
     read_spawn_smart_terrains,
 )
 from core.simulation import read_simulation  # noqa: E402
+from core.spawn_categories import SpawnCategories, load_spawn_categories  # noqa: E402
 from core.texture_cache import TextureCache, sha256_file  # noqa: E402
-from server import _find_compatible_game_graph  # noqa: E402
 
 
 class GraphParsingTest(unittest.TestCase):
@@ -156,11 +156,15 @@ class GraphParsingTest(unittest.TestCase):
         self.assertGreater(len(spawns["objects"]), 20000)
         self.assertEqual(spawns["counts"]["smart_terrain"], 261)
         self.assertEqual(spawns["counts"]["respawner"], 97)
-        self.assertGreater(spawns["counts"]["stalker"], 0)
-        self.assertGreater(spawns["counts"]["monster"], 0)
-        self.assertGreater(spawns["counts"]["prop"], 0)
-        self.assertEqual(state._classify_spawn("novice_outfit"), "outfit")
-        self.assertEqual(state._classify_spawn("ammo_9x19_fmj"), "ammo")
+        self.assertGreater(spawns["counts"]["stalkers"], 0)
+        self.assertGreater(spawns["counts"]["monsters"], 0)
+        self.assertGreater(spawns["counts"]["items"], 0)
+        self.assertEqual(state._classify_spawn("novice_outfit"), "items")
+        self.assertEqual(state._classify_spawn("ammo_9x19_fmj"), "items")
+        self.assertEqual(state._classify_spawn("space_restrictor"), "restrictors")
+        self.assertEqual(state._classify_spawn("lights_hanging_lamp"), "lights")
+        self.assertEqual(state._classify_spawn("zone_flame_small"), "zones")
+        self.assertEqual(state._classify_spawn("level_changer"), "transitions")
         config = state.config_text("scripts\\smart\\general_smart_stalker.ltx")
         self.assertEqual(config["name"], "general_smart_stalker.ltx")
         self.assertIn("[smart_terrain]", config["text"])
@@ -399,63 +403,40 @@ class SimulationParsingTest(unittest.TestCase):
             self.assertEqual(payload["mode"], "none")
 
 
-class OverlayFallbackTest(unittest.TestCase):
-    GUID = bytes(range(16))
+class SpawnCategoriesTest(unittest.TestCase):
+    def test_default_coarse_categories(self):
+        categories = SpawnCategories()
+        self.assertEqual(categories.classify("space_restrictor"), "restrictors")
+        self.assertEqual(categories.classify("level_changer"), "transitions")
+        self.assertEqual(categories.classify("lights_hanging_lamp"), "lights")
+        self.assertEqual(categories.classify("campfire"), "lights")
+        self.assertEqual(categories.classify("zone_flame_small"), "zones")
+        self.assertEqual(categories.classify("anomal_zone"), "zones")
+        self.assertEqual(categories.classify("stalker_monolith"), "stalkers")
+        self.assertEqual(categories.classify("m_flesh_e"), "monsters")
+        self.assertEqual(categories.classify("novice_outfit"), "items")
+        self.assertEqual(categories.classify("wpn_ak74"), "items")
 
-    def _spawn_with_guid(self, path: Path, guid: bytes) -> None:
-        body = bytearray(44)
-        body[0:4] = (8).to_bytes(4, "little")
-        body[20:36] = guid
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(struct.pack("<II", 0, len(body)) + body)
+    def test_custom_category_and_fallback(self):
+        categories = SpawnCategories({
+            "fallback": "other",
+            "categories": [
+                {"id": "outfits", "label": "костюмы",
+                 "sections": ["novice_outfit", "stalker_outfit"]},
+                {"id": "other", "label": "прочее"},
+            ],
+        })
+        self.assertEqual(categories.classify("novice_outfit"), "outfits")
+        self.assertEqual(categories.classify("stalker_outfit"), "outfits")
+        self.assertEqual(categories.classify("wpn_ak74"), "other")
 
-    def _graph_with_guid(self, path: Path, guid: bytes) -> None:
-        header = bytearray(28)
-        header[0] = 8
-        header[1:3] = (3512).to_bytes(2, "little")
-        header[11:27] = guid
-        header[27] = 29
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(header)
-
-    def test_overlay_uses_matching_base_game_graph(self):
+    def test_invalid_json_uses_defaults(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            mod = root / "mod" / "gamedata"
-            spawn = mod / "spawns" / "all.spawn"
-            self._spawn_with_guid(spawn, self.GUID)
-            base_graph = root / "base" / "gamedata" / "game.graph"
-            self._graph_with_guid(base_graph, self.GUID)
-            paths = GamePaths(mod)
-            self.assertEqual(
-                _find_compatible_game_graph(paths, spawn), base_graph.resolve())
-
-    def test_overlay_rejects_foreign_graph_guid(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            mod = root / "mod" / "gamedata"
-            spawn = mod / "spawns" / "all.spawn"
-            self._spawn_with_guid(spawn, self.GUID)
-            base_graph = root / "base" / "gamedata" / "game.graph"
-            self._graph_with_guid(base_graph, bytes(range(16, 32)))
-            paths = GamePaths(mod)
-            self.assertIsNone(_find_compatible_game_graph(paths, spawn))
-
-    def test_base_gamedata_fallback_for_maps_and_levels(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            mod = root / "mod" / "gamedata"
-            (mod / "config").mkdir(parents=True)
-            (mod / "config" / "system.ltx").write_text("[root]\n", encoding="cp1251")
-            base = root / "base" / "gamedata"
-            (base / "config").mkdir(parents=True)
-            (base / "config" / "system.ltx").write_text("[root]\n", encoding="cp1251")
-            (base / "config" / "game_maps_single.ltx").write_text(
-                "[global_map]\nbound_rect = 0,0,1024,2048\n", encoding="cp1251")
-            (base / "levels" / "l01_escape").mkdir(parents=True)
-            paths = GamePaths(mod, fallback_gamedata=base)
-            self.assertEqual(paths.map_config, base / "config" / "game_maps_single.ltx")
-            self.assertIn(base / "levels", paths.levels_dirs)
+            target = Path(temporary) / "spawn_categories.json"
+            target.write_text("{not json", encoding="utf-8")
+            categories = load_spawn_categories(target)
+        self.assertTrue(categories.error)
+        self.assertEqual(categories.classify("space_restrictor"), "restrictors")
 
 
 class EmbeddedCrossTableTest(unittest.TestCase):

@@ -202,24 +202,12 @@ def resolve_scripts_include(gamedata: Path, include: str,
 
 def read_config_sections(gamedata: Path, include: str,
                          inline: str = "",
-                         config_dir: Path | None = None,
-                         fallback_config_dir: Path | None = None
+                         config_dir: Path | None = None
                          ) -> tuple[dict[str, dict[str, str]], str]:
     """Read config sections from an include and then overlay inline spawn data."""
     sections: dict[str, dict[str, str]] = {}
     config_root = (config_dir or (gamedata / "config")).resolve()
     source = resolve_scripts_include(gamedata, include, config_root)
-    if (source is None or not source.is_file()) and fallback_config_dir is not None:
-        source = resolve_scripts_include(
-            gamedata, include, fallback_config_dir.resolve())
-    if (source is None or not source.is_file()) and fallback_config_dir is not None:
-        # Includes such as misc\... live relative to the config root too.
-        relative = include.replace("\\", "/").strip().lstrip("/")
-        while relative.lower().startswith(("config/", "configs/")):
-            relative = relative.split("/", 1)[1] if "/" in relative else ""
-        candidate = (fallback_config_dir / relative).resolve()
-        if candidate.is_file():
-            source = candidate
     source_name = ""
     if source is not None and source.is_file():
         sections.update(parse_ltx_sections(source.read_text(encoding="cp1251", errors="replace")))

@@ -53,11 +53,7 @@ def _config_roots(paths) -> list[Path]:
 
 
 def _script_dirs(paths) -> list[Path]:
-    roots = [paths.gamedata / "scripts"]
-    fallback = getattr(paths, "fallback_gamedata", None)
-    if fallback is not None:
-        roots.append(fallback / "scripts")
-    return roots
+    return [paths.gamedata / "scripts"]
 
 
 def _find_script(paths, name: str) -> Path | None:

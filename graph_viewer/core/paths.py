@@ -183,7 +183,6 @@ class GamePaths:
     game_root: Path | None = None
     fsgame: Path | None = None
     fs_paths: dict[str, Path] = field(default_factory=dict)
-    fallback_gamedata: Path | None = None
 
     @classmethod
     def from_value(cls, value: str | Path) -> "GamePaths":
@@ -293,14 +292,7 @@ class GamePaths:
 
     @property
     def config_dirs(self) -> list[Path]:
-        """Config folders of the mod plus a compatible base gamedata."""
-        candidates = [self.config_dir]
-        if self.fallback_gamedata is not None:
-            for name in ("config", "configs"):
-                candidate = self.fallback_gamedata / name
-                if candidate.is_dir() and (candidate / "system.ltx").is_file():
-                    candidates.append(candidate)
-        return self._unique(candidates)
+        return self._unique([self.config_dir])
 
     @property
     def map_configs(self) -> list[Path]:
@@ -322,10 +314,7 @@ class GamePaths:
 
     @property
     def levels_dirs(self) -> list[Path]:
-        candidates = [self.levels_dir]
-        if self.fallback_gamedata is not None:
-            candidates.append(self.fallback_gamedata / "levels")
-        return [path for path in self._unique(candidates) if path.is_dir()]
+        return [path for path in [self.levels_dir] if path.is_dir()]
 
     @property
     def levels_dir(self) -> Path:
@@ -351,7 +340,6 @@ class GamePaths:
         candidates = [
             self.fs_path("$game_textures$"),
             self.gamedata / "textures",
-            self.fallback_gamedata / "textures" if self.fallback_gamedata else None,
             workspace / "gamedata_unpack_patch4" / "textures",
             workspace / "textures",
             self.game_root / "textures" if self.game_root else None,

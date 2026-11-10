@@ -57,6 +57,7 @@ const state = {
   respawners: [],
   spawnObjects: [],
   spawnCounts: null,
+  spawnCategories: null,
   spawnSource: '',
   spawnFiles: [],
   spawnFile: null,
@@ -97,7 +98,7 @@ const state = {
   dpr: 1,
   drag: null,
   style: {
-    styleVersion: 3,
+    styleVersion: 4,
     showLevelBg: true,
     showGlobalMap: true,
     showMapMinimaps: true,
@@ -130,20 +131,15 @@ const state = {
     smartScale: 1.0,
     respawnScale: 1.4,
     showSpawnObjects: false,
-    spawnStalkers: true,
-    spawnMonsters: true,
-    spawnOutfits: false,
-    spawnWeapons: false,
-    spawnAmmo: false,
-    spawnArtifacts: false,
-    spawnItems: false,
-    spawnZones: false,
-    spawnRestrictors: false,
-    spawnTransitions: true,
-    spawnProps: false,
-    spawnLights: false,
-    spawnVehicles: false,
-    spawnOther: false,
+    spawnVisibility: {
+      stalkers: true,
+      monsters: true,
+      items: false,
+      lights: false,
+      restrictors: false,
+      zones: false,
+      transitions: true,
+    },
     spawnScale: 1.0,
   },
 };
@@ -255,20 +251,11 @@ function readStyleControls() {
   style.aiOneWay = $('ai-oneway').checked;
   style.aiGraph = $('ai-graph').checked;
   style.showSpawnObjects = $('show-spawn-objects').checked;
-  style.spawnStalkers = $('spawn-stalkers').checked;
-  style.spawnMonsters = $('spawn-monsters').checked;
-  style.spawnOutfits = $('spawn-outfits').checked;
-  style.spawnWeapons = $('spawn-weapons').checked;
-  style.spawnAmmo = $('spawn-ammo').checked;
-  style.spawnArtifacts = $('spawn-artifacts').checked;
-  style.spawnItems = $('spawn-items').checked;
-  style.spawnZones = $('spawn-zones').checked;
-  style.spawnRestrictors = $('spawn-restrictors').checked;
-  style.spawnTransitions = $('spawn-transitions').checked;
-  style.spawnProps = $('spawn-props').checked;
-  style.spawnLights = $('spawn-lights').checked;
-  style.spawnVehicles = $('spawn-vehicles').checked;
-  style.spawnOther = $('spawn-other').checked;
+  style.spawnVisibility = style.spawnVisibility || {};
+  for (const input of document.querySelectorAll(
+    '#spawn-category-controls input[data-category]')) {
+    style.spawnVisibility[input.dataset.category] = input.checked;
+  }
   style.bgOpacity = Number($('bg-opacity').value) / 100;
   style.edgeWidth = Number($('edge-width').value);
   style.vertexScale = Number($('vertex-size').value);
@@ -316,20 +303,11 @@ function applyStyleControls() {
   $('ai-oneway').checked = !!style.aiOneWay;
   $('ai-graph').checked = !!style.aiGraph;
   $('show-spawn-objects').checked = !!style.showSpawnObjects;
-  $('spawn-stalkers').checked = !!style.spawnStalkers;
-  $('spawn-monsters').checked = !!style.spawnMonsters;
-  $('spawn-outfits').checked = !!style.spawnOutfits;
-  $('spawn-weapons').checked = !!style.spawnWeapons;
-  $('spawn-ammo').checked = !!style.spawnAmmo;
-  $('spawn-artifacts').checked = !!style.spawnArtifacts;
-  $('spawn-items').checked = !!style.spawnItems;
-  $('spawn-zones').checked = !!style.spawnZones;
-  $('spawn-restrictors').checked = !!style.spawnRestrictors;
-  $('spawn-transitions').checked = !!style.spawnTransitions;
-  $('spawn-props').checked = !!style.spawnProps;
-  $('spawn-lights').checked = !!style.spawnLights;
-  $('spawn-vehicles').checked = !!style.spawnVehicles;
-  $('spawn-other').checked = !!style.spawnOther;
+  for (const input of document.querySelectorAll(
+    '#spawn-category-controls input[data-category]')) {
+    const category = input.dataset.category;
+    input.checked = !!style.spawnVisibility?.[category];
+  }
   $('bg-opacity').value = String(Math.round(style.bgOpacity * 100));
   $('edge-width').value = String(style.edgeWidth);
   $('vertex-size').value = String(style.vertexScale);
@@ -396,6 +374,7 @@ function saveStyle() {
 
 function resetStyle() {
   Object.assign(state.style, STYLE_DEFAULTS);
+  state.style.spawnVisibility = { ...STYLE_DEFAULTS.spawnVisibility };
   applyStyleControls();
   readStyleControls();
   saveStyle();
@@ -625,6 +604,11 @@ async function boot() {
       console.warn('simulation:', error);
     }
     try {
+      await loadSpawnCategories();
+    } catch (error) {
+      console.warn('spawn categories:', error);
+    }
+    try {
       await loadSpawnObjects();
     } catch (error) {
       console.warn('spawn objects:', error);
@@ -782,6 +766,43 @@ async function loadSimulation() {
   }
   state.style.showSimLinks = !!showSim?.checked;
   updateLayerBadges();
+}
+
+async function loadSpawnCategories() {
+  const payload = await fetchJson('/api/spawn_categories');
+  state.spawnCategories = payload || null;
+  state.style.spawnVisibility = state.style.spawnVisibility || {};
+  for (const category of payload?.categories || []) {
+    if (!(category.id in state.style.spawnVisibility)) {
+      state.style.spawnVisibility[category.id] = false;
+    }
+  }
+  renderSpawnCategoryControls();
+  if (payload?.error) {
+    toast(`spawn_categories.json: ${payload.error}`);
+  }
+}
+
+function renderSpawnCategoryControls() {
+  const container = $('spawn-category-controls');
+  if (!container) return;
+  container.innerHTML = '';
+  for (const category of state.spawnCategories?.categories || []) {
+    const label = document.createElement('label');
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.dataset.category = category.id;
+    input.checked = !!state.style.spawnVisibility?.[category.id];
+    input.addEventListener('input', () => {
+      state.style.spawnVisibility = state.style.spawnVisibility || {};
+      state.style.spawnVisibility[category.id] = input.checked;
+      saveStyle();
+      draw();
+    });
+    label.appendChild(input);
+    label.append(` ${category.label || category.id}`);
+    container.appendChild(label);
+  }
 }
 
 async function loadSpawnList() {
@@ -2894,12 +2915,13 @@ function drawMapLegend(startY) {
     items.push({ kind: 'square', color: '#ffb454', label: 'респавнер' });
   }
   if (state.style.showSpawnObjects) {
-    for (const category of Object.keys(SPAWN_LAYER_FLAGS)) {
-      if (!spawnLayerEnabled(category)) continue;
+    for (const category of state.spawnCategories?.categories || []) {
+      if (!spawnLayerEnabled(category.id)) continue;
+      if (!(state.spawnCounts?.[category.id] > 0)) continue;
       items.push({
-        kind: spawnCategoryShape(category),
-        color: spawnCategoryColor(category),
-        label: `спавн: ${spawnCategoryLabel(category)}`,
+        kind: spawnCategoryShape(category.id),
+        color: spawnCategoryColor(category.id),
+        label: `спавн: ${spawnCategoryLabel(category.id)}`,
       });
     }
   }
@@ -4146,77 +4168,31 @@ function smartTerrainTypeLabel(type) {
   return 'особый смарт-террейн';
 }
 
+function spawnCategoryConfig(category) {
+  return (state.spawnCategories?.categories || [])
+    .find((item) => item.id === category) || null;
+}
+
 function spawnCategoryLabel(category) {
+  const config = spawnCategoryConfig(category);
+  if (config?.label) return config.label;
   return {
-    stalker: 'сталкеры',
-    monster: 'монстры',
-    outfit: 'костюмы',
-    weapon: 'оружие',
-    ammo: 'патроны',
-    artifact: 'артефакты',
-    item: 'предметы',
-    zone: 'аномалии/зоны',
-    restrictor: 'рестрикторы',
-    transition: 'переходы',
-    prop: 'декор',
-    light: 'свет',
-    vehicle: 'техника',
     graph_point: 'граф-поинты',
     smart_terrain: 'смарт-террейны',
     respawner: 'респавнеры',
-    other: 'прочее',
-  }[category] || category || 'прочее';
+  }[category] || category || 'предметы';
 }
 
-const SPAWN_LAYER_FLAGS = {
-  stalker: 'spawnStalkers',
-  monster: 'spawnMonsters',
-  outfit: 'spawnOutfits',
-  weapon: 'spawnWeapons',
-  ammo: 'spawnAmmo',
-  artifact: 'spawnArtifacts',
-  item: 'spawnItems',
-  zone: 'spawnZones',
-  restrictor: 'spawnRestrictors',
-  transition: 'spawnTransitions',
-  prop: 'spawnProps',
-  light: 'spawnLights',
-  vehicle: 'spawnVehicles',
-  other: 'spawnOther',
-};
-
 function spawnLayerEnabled(category) {
-  const flag = SPAWN_LAYER_FLAGS[category];
-  return flag ? !!state.style[flag] : false;
+  return !!state.style.spawnVisibility?.[category];
 }
 
 function spawnCategoryColor(category) {
-  return {
-    stalker: '#7cf0b2',
-    monster: '#ff8f5e',
-    outfit: '#8fd3ff',
-    weapon: '#ffb86b',
-    ammo: '#d7b36b',
-    artifact: '#c58cff',
-    item: '#ffe08a',
-    zone: '#c79bff',
-    restrictor: '#9aa8b8',
-    transition: '#57d6d2',
-    prop: '#788796',
-    light: '#ffd166',
-    vehicle: '#78b7ff',
-    other: '#9b7cff',
-  }[category] || '#9b7cff';
+  return spawnCategoryConfig(category)?.color || '#8fa8bf';
 }
 
 function spawnCategoryShape(category) {
-  if (category === 'monster') return 'diamond';
-  if (category === 'weapon') return 'triangle';
-  if (category === 'outfit' || category === 'ammo' || category === 'item'
-    || category === 'prop') return 'square';
-  if (category === 'zone') return 'ring';
-  if (category === 'transition') return 'triangle';
-  return 'circle';
+  return spawnCategoryConfig(category)?.shape || 'circle';
 }
 
 const SPAWN_STATE_FLAGS = [
@@ -4762,10 +4738,7 @@ for (const id of ['show-level-bg', 'show-global-map', 'show-map-minimaps',
   'show-spawn-objects', 'show-vertices', 'show-edges', 'show-restricted',
   'show-transitions', 'show-oneway', 'show-names',
   'ai-region', 'ai-nodes', 'ai-links', 'ai-oneway', 'ai-graph',
-  'spawn-stalkers', 'spawn-monsters', 'spawn-outfits', 'spawn-weapons',
-  'spawn-ammo', 'spawn-artifacts', 'spawn-items', 'spawn-zones',
-  'spawn-restrictors', 'spawn-transitions', 'spawn-props', 'spawn-lights',
-  'spawn-vehicles', 'spawn-other', 'bg-opacity', 'edge-width',
+  'bg-opacity', 'edge-width',
   'vertex-size', 'path-width', 'label-size', 'ai-node-size', 'smart-size',
   'respawn-size', 'spawn-size']) {
   const element = $(id);
@@ -4856,20 +4829,6 @@ const TOOLTIPS = {
   'smart-size': 'Размер маркеров смарт-террейнов',
   'respawn-size': 'Размер маркеров респавнеров',
   'show-spawn-objects': 'Показывать объекты из выбранного глобального спавна',
-  'spawn-stalkers': 'Показывать спавн-объекты сталкеров',
-  'spawn-monsters': 'Показывать спавн-объекты монстров',
-  'spawn-outfits': 'Показывать костюмы',
-  'spawn-weapons': 'Показывать оружие',
-  'spawn-ammo': 'Показывать патроны',
-  'spawn-artifacts': 'Показывать артефакты',
-  'spawn-items': 'Показывать прочие предметы',
-  'spawn-zones': 'Показывать аномалии и зоны',
-  'spawn-restrictors': 'Показывать space restrictor',
-  'spawn-transitions': 'Показывать level_changer',
-  'spawn-props': 'Показывать декор и физические объекты',
-  'spawn-lights': 'Показывать источники света',
-  'spawn-vehicles': 'Показывать технику',
-  'spawn-other': 'Показывать прочие объекты',
   'spawn-size': 'Размер маркеров спавн-объектов',
   'spawn-select': 'Выбор файла глобального спавна из gamedata/spawns',
   'spawn-refresh': 'Перечитать список файлов спавна',

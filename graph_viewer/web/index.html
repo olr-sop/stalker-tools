@@ -208,32 +208,12 @@
           <label><input type="checkbox" id="show-spawn-labels"> подписи</label>
           <span id="spawn-source" class="small muted"></span>
         </div>
-        <div class="row small">
-          <label><input type="checkbox" id="spawn-stalkers" checked> сталкеры</label>
-          <label><input type="checkbox" id="spawn-monsters" checked> монстры</label>
-          <label><input type="checkbox" id="spawn-items"> предметы</label>
-        </div>
-        <div class="row small">
-          <label><input type="checkbox" id="spawn-outfits"> костюмы</label>
-          <label><input type="checkbox" id="spawn-weapons"> оружие</label>
-          <label><input type="checkbox" id="spawn-ammo"> патроны</label>
-          <label><input type="checkbox" id="spawn-artifacts"> артефакты</label>
-        </div>
-        <div class="row small">
-          <label><input type="checkbox" id="spawn-zones"> зоны</label>
-          <label><input type="checkbox" id="spawn-restrictors"> рестрикторы</label>
-          <label><input type="checkbox" id="spawn-transitions" checked> переходы</label>
-        </div>
-        <div class="row small">
-          <label><input type="checkbox" id="spawn-props"> декор</label>
-          <label><input type="checkbox" id="spawn-lights"> свет</label>
-          <label><input type="checkbox" id="spawn-vehicles"> техника</label>
-          <label><input type="checkbox" id="spawn-other"> прочее</label>
-        </div>
+        <div class="row small" id="spawn-category-controls"></div>
         <div id="spawn-status" class="hint muted">загрузка…</div>
         <div class="hint">
           Спавны читаются из <code>gamedata/spawns/*.spawn</code>; если их несколько,
-          выберите нужный. Категории можно расширять по <code>$spawn</code>-путям секций.
+          выберите нужный. Категории и их порядок задаются в
+          <code>spawn_categories.json</code> рядом с <code>main.py</code>.
         </div>
       </div>
     </details>

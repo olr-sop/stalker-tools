@@ -41,188 +41,24 @@ from core.smart_terrain import (
     read_spawn_smart_terrains,
 )
 from core.simulation import read_simulation
+from core.spawn_categories import load_spawn_categories
 from core.texture_cache import TextureCache, sha256_file
 from shared.settings import load_settings, save_settings
 
 SETTINGS_PATH = TOOL_DIR / "settings.json"
 
 
-def _graph_header(path: Path) -> tuple[int, int, int, bytes] | None:
-    """Read version, vertex count, level count and GUID without full parsing."""
-    try:
-        head = path.read_bytes()[:28]
-    except OSError:
-        return None
-    if len(head) < 28:
-        return None
-    version = head[0]
-    vertex_count = int.from_bytes(head[1:3], "little")
-    level_count = head[27]
-    guid = head[11:27]
-    return version, vertex_count, level_count, guid
-
-
-def _spawn_game_guid(spawn: Path) -> bytes | None:
-    """GUID of the game graph the spawn was built against (chunk 0)."""
-    try:
-        with spawn.open("rb") as handle:
-            head = handle.read(8)
-            if len(head) < 8:
-                return None
-            chunk_id = int.from_bytes(head[:4], "little")
-            size = int.from_bytes(head[4:8], "little")
-            if chunk_id != 0 or size < 36 or size > 4096:
-                return None
-            data = handle.read(size)
-    except OSError:
-        return None
-    return data[20:36] if len(data) >= 36 else None
-
-
-def _candidate_gamedatas(paths: GamePaths) -> list[Path]:
-    """Nearby gamedata folders that can provide overlay resources."""
-    roots: list[Path] = []
-    game_root = paths.game_root or paths.gamedata.parent
-    for base in (game_root, game_root.parent):
-        if base not in roots:
-            roots.append(base)
-        try:
-            children = list(base.iterdir())
-        except OSError:
-            continue
-        for child in children:
-            if child.is_dir() and child not in roots:
-                roots.append(child)
-    result: list[Path] = []
-    seen: set[Path] = set()
-    for root in roots:
-        candidates = [root / "gamedata"]
-        try:
-            candidates.extend(
-                child for child in root.iterdir()
-                if child.is_dir() and child.name.lower().startswith("gamedata")
-            )
-        except OSError:
-            pass
-        for candidate in candidates:
-            try:
-                resolved = candidate.resolve()
-            except OSError:
-                continue
-            if resolved in seen or not candidate.is_dir():
-                continue
-            seen.add(resolved)
-            result.append(resolved)
-    return result
-
-
-def _find_compatible_gamedata(paths: GamePaths,
-                              target: bytes | None) -> Path | None:
-    """Find the base gamedata whose graph GUID matches *target*."""
-    if target is None:
-        return None
-    current = paths.gamedata.resolve()
-    current_levels = 0
-    current_levels_dir = paths.gamedata / "levels"
-    if current_levels_dir.is_dir():
-        try:
-            current_levels = sum(
-                1 for item in current_levels_dir.iterdir() if item.is_dir())
-        except OSError:
-            pass
-    candidates: list[tuple[int, int, Path]] = []
-    for candidate in _candidate_gamedatas(paths):
-        if candidate == current:
-            continue
-        graph = candidate / "game.graph"
-        guid = _graph_header(graph)[3] if graph.is_file() else None
-        if guid is None:
-            spawn_file = candidate / "spawns" / "all.spawn"
-            guid = _spawn_game_guid(spawn_file) if spawn_file.is_file() else None
-        if guid != target:
-            continue
-        levels_dir = candidate / "levels"
-        level_count = 0
-        if levels_dir.is_dir():
-            try:
-                level_count = sum(1 for item in levels_dir.iterdir() if item.is_dir())
-            except OSError:
-                pass
-        # Never replace a more complete mod gamedata with an overlay/base one.
-        if level_count <= current_levels:
-            continue
-        candidates.append((level_count, 1 if (candidate / "config").is_dir()
-                           or (candidate / "configs").is_dir() else 0, candidate))
-    if not candidates:
-        return None
-    candidates.sort(reverse=True)
-    return candidates[0][2]
-
-
-def _find_compatible_game_graph(paths: GamePaths, spawn: Path) -> Path | None:
-    """Find a nearby game.graph whose GUID matches the spawn header.
-
-    Overlay mods often ship only ``gamedata`` and rely on the base game's
-    ``game.graph``.  The GUID in all.spawn chunk 0 identifies the exact graph
-    the spawn was built against, so a graph from a sibling game installation
-    can be used safely when it matches.
-    """
-    target = _spawn_game_guid(spawn)
-    if target is None:
-        return None
-    candidates: dict[Path, tuple[int, int, int]] = {}
-    for gamedata in _candidate_gamedatas(paths):
-        candidate = gamedata / "game.graph"
-        if not candidate.is_file():
-            continue
-        try:
-            resolved = candidate.resolve()
-        except OSError:
-            continue
-        header = _graph_header(resolved)
-        if header is None or header[3] != target:
-            continue
-        candidates[resolved] = (
-            header[1], header[2], resolved.stat().st_size)
-    if not candidates:
-        return None
-    # Prefer the most complete graph (largest vertex/level count).  Base-game
-    # copies are identical in practice; a mod-specific smaller graph must not
-    # shadow the full one.
-    return max(candidates, key=lambda item: candidates[item])
-
-
 def load_game_graph(paths: GamePaths) -> GameGraph:
     """Load game.graph, or its embedded copy from all.spawn chunk 4."""
     if paths.game_graph.is_file():
-        graph = read_game_graph(paths.game_graph)
-        header = _graph_header(paths.game_graph)
-        if header is not None:
-            fallback = _find_compatible_gamedata(paths, header[3])
-            if fallback is not None:
-                paths.fallback_gamedata = fallback
-        return graph
+        return read_game_graph(paths.game_graph)
     spawn = paths.spawn_file
     if spawn is not None:
         embedded = read_all_spawn_chunk(spawn, 4)
         if embedded:
-            graph = read_game_graph_bytes(embedded, spawn)
-            fallback = _find_compatible_gamedata(
-                paths, _spawn_game_guid(spawn))
-            if fallback is not None:
-                paths.fallback_gamedata = fallback
-            return graph
-        fallback = _find_compatible_game_graph(paths, spawn)
-        if fallback is not None:
-            fallback_gamedata = fallback.parent
-            if (fallback_gamedata / "config").is_dir() or (
-                    fallback_gamedata / "configs").is_dir():
-                paths.fallback_gamedata = fallback_gamedata
-            return read_game_graph(fallback)
+            return read_game_graph_bytes(embedded, spawn)
     raise FileNotFoundError(
         "game.graph not found and all.spawn has no embedded game graph")
-
-
 
 
 @dataclass
@@ -252,6 +88,8 @@ class ViewerState:
         self._simulation: dict | None = None
         self._spawn_objects: dict | None = None
         self._section_paths: dict[str, str] | None = None
+        self._spawn_categories = load_spawn_categories(
+            TOOL_DIR / "spawn_categories.json")
         self._textures: dict[tuple[str, str | None, str | None], tuple[str, bytes]] = {}
         self._texture_cache = TextureCache(cache_dir or (TOOL_DIR / "cache" / "textures"))
         self._lock = threading.Lock()
@@ -552,11 +390,8 @@ class ViewerState:
         include = (raw.get("include") or self._custom_include(custom)
                    or self._custom_cfg(custom))
         inline = raw.get("inline") or custom
-        fallback = (self.paths.config_dirs[1]
-                    if len(self.paths.config_dirs) > 1 else None)
         return read_config_sections(
-            self.paths.gamedata, include, inline, self.paths.config_dir,
-            fallback)
+            self.paths.gamedata, include, inline, self.paths.config_dir)
 
     def _make_smart_terrain(self, raw: dict) -> dict:
         sections, source = self._config_for_raw(raw)
@@ -709,35 +544,6 @@ class ViewerState:
         self._section_paths = resolved
         return resolved
 
-    @staticmethod
-    def _category_from_path(path: str) -> str:
-        path = (path or "").lower().replace("\\", "/")
-        parts = [part for part in path.split("/") if part]
-        first = parts[0] if parts else ""
-        if "ammo" in parts:
-            return "ammo"
-        if first in ("outfit", "outfits"):
-            return "outfit"
-        if first in ("weapon", "weapons"):
-            return "weapon"
-        if first in ("monster", "monsters", "creatures"):
-            return "monster"
-        if first in ("stalker", "stalkers", "respawn"):
-            return "stalker"
-        if first in ("zone", "zones", "anomaly", "anomalies"):
-            return "zone"
-        if first in ("physics", "physic", "props"):
-            return "prop"
-        if first == "lights":
-            return "light"
-        if first in ("vehicle", "vehicles"):
-            return "vehicle"
-        if first in ("artefact", "artefacts", "artifact", "artifacts"):
-            return "artifact"
-        if first in ("items", "item", "misc", "quest"):
-            return "item"
-        return "other"
-
     def _classify_spawn(self, section: str) -> str:
         section = (section or "").lower()
         if section == "graph_point":
@@ -746,65 +552,11 @@ class ViewerState:
             return "smart_terrain"
         if section == "respawn":
             return "respawner"
-        if section == "level_changer":
-            return "transition"
-        if section == "space_restrictor":
-            return "restrictor"
-
         path = self._load_section_paths().get(section)
-        if path:
-            category = self._category_from_path(path)
-            if category != "other":
-                return category
+        return self._spawn_categories.classify(section, path)
 
-        # Fallbacks for sections that have no $spawn in the scanned configs.
-        if section.startswith("lights_"):
-            return "light"
-        if section.startswith("veh_"):
-            return "vehicle"
-        if (section.startswith("stalker") or section.startswith("staler")
-                or "trader" in section):
-            return "stalker"
-        if (section.startswith("m_")
-                or section.startswith("zombie")
-                or section.startswith("dog_")
-                or section.startswith("flesh_")
-                or section.startswith("boar_")
-                or section.startswith("bloodsucker")
-                or section.startswith("pseudodog")
-                or section.startswith("controller")
-                or section.startswith("burer")
-                or section.startswith("chimera")
-                or section.startswith("karlik")
-                or section.startswith("poltergeist")
-                or section.startswith("giant")
-                or section.startswith("fracture")
-                or section.startswith("rat")
-                or section.startswith("mimicry")
-                or section.startswith("corpus")
-                or section.startswith("korpus")
-                or section.startswith("crow")):
-            return "monster"
-        if "outfit" in section:
-            return "outfit"
-        if section.startswith("wpn_"):
-            return "weapon"
-        if section.startswith("ammo_"):
-            return "ammo"
-        if section.startswith("af_"):
-            return "artifact"
-        if section.startswith("zone_") or section.startswith("anomaly"):
-            return "zone"
-        if section.startswith(("grenade_", "item_", "quest_", "document")):
-            return "item"
-        if section in ("medkit", "bandage", "bread", "vodka", "conserva",
-                       "kolbasa", "water", "antirad", "energy_drink"):
-            return "item"
-        if section in ("physic_object", "breakable_object",
-                       "physic_destroyable_object", "climable_object",
-                       "treasure_place_obj"):
-            return "prop"
-        return "other"
+    def spawn_categories(self) -> dict:
+        return self._spawn_categories.to_json()
 
     def spawn_objects(self) -> dict:
         """Return all spawn objects, grouped for map layer toggles."""
@@ -1117,6 +869,9 @@ class ViewerHandler(BaseHTTPRequestHandler):
                 return
             if path == "/api/simulation":
                 self._json(self.state.simulation())
+                return
+            if path == "/api/spawn_categories":
+                self._json(self.state.spawn_categories())
                 return
             if path == "/api/spawn_objects":
                 self._json(self.state.spawn_objects())

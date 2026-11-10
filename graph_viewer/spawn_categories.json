@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "fallback": "items",
+  "categories": [
+    {
+      "id": "stalkers",
+      "label": "сталкеры",
+      "color": "#7cf0b2",
+      "shape": "circle",
+      "sections": ["m_barman", "m_osoznanie", "m_trader"],
+      "prefixes": ["stalker", "sim_default_", "m_stalker"],
+      "paths": ["stalkers/", "stalker/"]
+    },
+    {
+      "id": "monsters",
+      "label": "монстры",
+      "color": "#ff8f5e",
+      "shape": "diamond",
+      "prefixes": [
+        "m_flesh", "m_crow", "m_bloodsucker", "m_poltergeist",
+        "m_dog", "m_pseudodog", "m_tushkano", "m_controller",
+        "m_burer", "m_chimera", "m_rat", "m_boar", "m_snork",
+        "m_zombie", "m_giant", "m_fracture", "m_karlik",
+        "m_cat", "m_lurker", "m_psy_dog", "flesh_", "dog_",
+        "boar_", "bloodsucker", "pseudodog", "controller",
+        "burer", "chimera", "karlik", "poltergeist", "giant",
+        "fracture", "rat_", "snork", "zombie", "tushkano",
+        "crow"
+      ],
+      "paths": ["monsters/", "monster/", "creatures/"]
+    },
+    {
+      "id": "lights",
+      "label": "свет",
+      "color": "#ffd166",
+      "shape": "circle",
+      "sections": ["campfire"],
+      "prefixes": ["lights_", "light_", "hanging_light", "handing_light"],
+      "paths": ["lights/", "light/"]
+    },
+    {
+      "id": "restrictors",
+      "label": "рестрикторы",
+      "color": "#9aa8b8",
+      "shape": "square",
+      "sections": ["space_restrictor"]
+    },
+    {
+      "id": "zones",
+      "label": "зоны",
+      "color": "#c79bff",
+      "shape": "ring",
+      "prefixes": ["zone_", "anomal_zone", "anomaly_", "anomalies_"],
+      "paths": ["zone/", "zones/", "anomaly/", "anomalies/"]
+    },
+    {
+      "id": "transitions",
+      "label": "переходы",
+      "color": "#57d6d2",
+      "shape": "triangle",
+      "sections": ["level_changer"]
+    },
+    {
+      "id": "items",
+      "label": "предметы",
+      "color": "#8fa8bf",
+      "shape": "square",
+      "sections": []
+    }
+  ]
+}
