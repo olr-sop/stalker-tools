@@ -276,6 +276,10 @@ def _read_cs(paths, smart_items: list[dict],
             "start_squads": len(starts),
         })
     factions.sort(key=lambda item: item["name"])
+    start_positions = {
+        name: items for name, items in start_positions.items()
+        if name in smart_names
+    }
 
     links: list[dict] = []
     for item in smart_items:
@@ -339,6 +343,10 @@ def _read_cop(paths, smart_items: list[dict]) -> dict[str, Any]:
                     "level": level,
                     "known_smart": smart_name in smart_names,
                 })
+    start_positions = {
+        name: items for name, items in start_positions.items()
+        if name in smart_names
+    }
 
     props_resolved = _resolve_all(props_loaded["sections"])
     smart_names_lower = {item.lower() for item in smart_names}
