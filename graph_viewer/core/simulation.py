@@ -1,6 +1,6 @@
 """Settlement layers of the original trilogy (CS/CoP sim boards).
 
-OLR and SoC settle the world through gulags.  Clear Sky and Call of Pripyat
+SoC-style games and mods settle the world through gulags.  Clear Sky and Call of Pripyat
 use a different simulation layer:
 
 * CS: ``sim_board.script`` + ``sim_faction.script``.  Every faction owns

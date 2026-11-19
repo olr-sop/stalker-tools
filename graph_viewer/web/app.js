@@ -1,7 +1,7 @@
 'use strict';
 
 /* ========================================================================== */
-/*  OLR Graph Viewer                                                          */
+/*  X-Ray Graph Viewer                                                        */
 /* ========================================================================== */
 
 const $ = (id) => document.getElementById(id);
@@ -145,7 +145,7 @@ const state = {
 };
 
 const STYLE_DEFAULTS = { ...state.style };
-const STYLE_KEY = 'olrGraphViewerStyle';
+const STYLE_KEY = 'xrayGraphViewerStyle';
 
 /* ========================================================================== */
 /*  Small helpers                                                             */
@@ -392,7 +392,11 @@ function loadWorldMap() {
   };
   image.onerror = () => {
     state.worldMapLoading = false;
-    toast('Глобальная карта не найдена (нужен gamedata_unpack_patch4\\textures)');
+    const roots = (state.meta && state.meta.texture_roots) || [];
+    if (roots.length) console.warn('global map texture roots:', roots);
+    toast(roots.length
+      ? 'Глобальная карта не найдена в папках текстур'
+      : 'Папка текстур не найдена — укажите её в панели «Игра / геймдата»');
   };
   image.src = '/api/textures/global_map';
 }
@@ -565,6 +569,12 @@ function loadLevelTexture(levelId, variant = null) {
   };
   image.onerror = () => {
     state.levelTextureLoading.delete(key);
+    if (state.levelId === levelId) {
+      const roots = (state.meta && state.meta.texture_roots) || [];
+      toast(roots.length
+        ? `Текстура карты не найдена: ${level.name}`
+        : 'Папка текстур не найдена — укажите её в панели «Игра / геймдата»');
+    }
   };
   image.src = `/api/textures/level/${encodeURIComponent(level.name)}`
     + `?variant=${encodeURIComponent(chosen)}`;
@@ -580,12 +590,54 @@ function loadAllLevelTextures() {
 /*  Boot                                                                      */
 /* ========================================================================== */
 
+function gamePathValue(meta) {
+  return meta.game_path || meta.game_root || meta.gamedata || '';
+}
+
+function texturePathValue(meta) {
+  const overrides = meta.texture_override || [];
+  return overrides[0] || meta.textures || '';
+}
+
+function renderGameSelection(meta) {
+  $('gamedata-input').value = gamePathValue(meta);
+  $('textures-input').value = texturePathValue(meta);
+  $('gamedata-error').textContent = '';
+  const status = $('gamedata-status');
+  if (meta.loaded) {
+    status.textContent = meta.fsgame ? 'fsgame.ltx' : 'gamedata';
+  } else {
+    status.textContent = meta.game_path
+      ? 'последний путь — проверьте и загрузите'
+      : 'не выбрана';
+  }
+  status.title = [meta.gamedata, meta.game_root].filter(Boolean).join('\n');
+  const roots = meta.texture_roots || [];
+  const textureStatus = $('textures-status');
+  textureStatus.textContent = roots.length
+    ? `найдено папок: ${roots.length}`
+    : 'не найдена';
+  textureStatus.title = roots.join('\n');
+}
+
+function enterSetupMode(meta) {
+  renderGameSelection(meta);
+  document.body.classList.add('setup-mode');
+  $('meta-line').textContent = 'путь к игре не выбран';
+}
+
 async function boot() {
   try {
-    showLoading('Загрузка game.graph…');
+    showLoading('Загрузка…');
     state.meta = await fetchJson('/api/meta');
-    $('gamedata-input').value = state.meta.game_root || state.meta.gamedata || '';
-    $('gamedata-status').textContent = state.meta.fsgame ? 'fsgame.ltx' : 'стандартные пути';
+    renderGameSelection(state.meta);
+    if (!state.meta.loaded) {
+      enterSetupMode(state.meta);
+      hideLoading();
+      return;
+    }
+    document.body.classList.remove('setup-mode');
+    showLoading('Загрузка game.graph…');
     state.graph = await fetchJson('/api/game_graph');
     state.maps = await fetchJson('/api/maps');
     buildIndexes();
@@ -633,9 +685,13 @@ async function boot() {
 async function applyGamedata() {
   const input = $('gamedata-input');
   const status = $('gamedata-status');
+  const errorBox = $('gamedata-error');
   const value = input.value.trim();
+  const textures = $('textures-input').value.trim();
+  errorBox.textContent = '';
   if (!value) {
-    status.textContent = 'Укажите путь';
+    status.textContent = 'не выбрана';
+    errorBox.textContent = 'Укажите папку игры или gamedata.';
     toast('Укажите папку игры или gamedata');
     return;
   }
@@ -645,7 +701,7 @@ async function applyGamedata() {
     const response = await fetch('/api/gamedata', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path: value }),
+      body: JSON.stringify({ path: value, textures }),
     });
     let payload = null;
     try {
@@ -659,8 +715,38 @@ async function applyGamedata() {
     setTimeout(() => window.location.reload(), 250);
   } catch (error) {
     status.textContent = 'ошибка';
+    errorBox.textContent = String(error.message || error);
     toast(`Игра не загружена: ${error.message}`);
     $('gamedata-apply').disabled = false;
+  }
+}
+
+async function browseFolder(inputId, statusId, title) {
+  const input = $(inputId);
+  const status = statusId ? $(statusId) : null;
+  if (status) status.textContent = 'открываю диалог…';
+  try {
+    const response = await fetch('/api/pick-folder', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ initial: input.value.trim(), title }),
+    });
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch (error) {
+      payload = { error: String(error) };
+    }
+    if (!response.ok) throw new Error(payload.error || `${response.status}`);
+    if (payload.path) {
+      input.value = payload.path;
+      if (status) status.textContent = '';
+    } else if (status) {
+      status.textContent = 'выбор отменён';
+    }
+  } catch (error) {
+    if (status) status.textContent = 'диалог недоступен';
+    toast(`Не удалось открыть выбор папки: ${error.message}`);
   }
 }
 
@@ -1331,7 +1417,7 @@ function vertexIsRestricted(vertex) {
 function vertexIsTransition(vertex) {
   // A level transition is a graph vertex with an edge to another level.
   // Do not use types[0] === 0: CS/CoP leave tVertexTypes[0] zero for every
-  // vertex, while OLR/SoC also use zero for ordinary special graph points.
+  // vertex, while SoC-style data also uses zero for ordinary special graph points.
   return hasCrossEdge(vertex, vertex.level);
 }
 
@@ -4572,6 +4658,15 @@ $('gamedata-apply').addEventListener('click', applyGamedata);
 $('gamedata-input').addEventListener('keydown', (event) => {
   if (event.key === 'Enter') applyGamedata();
 });
+$('textures-input').addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') applyGamedata();
+});
+$('gamedata-browse').addEventListener('click', () => {
+  browseFolder('gamedata-input', 'gamedata-status', 'Папка игры или gamedata');
+});
+$('textures-browse').addEventListener('click', () => {
+  browseFolder('textures-input', 'textures-status', 'Папка текстур');
+});
 $('view-all').addEventListener('click', () => setView('all'));
 $('view-map').addEventListener('click', () => setView('map'));
 $('view-level').addEventListener('click', () => setView('level'));
@@ -4832,8 +4927,11 @@ const TOOLTIPS = {
   'spawn-size': 'Размер маркеров спавн-объектов',
   'spawn-select': 'Выбор файла глобального спавна из gamedata/spawns',
   'spawn-refresh': 'Перечитать список файлов спавна',
-  'gamedata-input': 'Путь к папке игры с fsgame.ltx или к gamedata',
-  'gamedata-apply': 'Перечитать game.graph, конфиги и текстуры по fsgame.ltx или стандартным путям',
+  'gamedata-input': 'Путь к папке игры с fsgame.ltx, к gamedata или папке с gamedata',
+  'gamedata-browse': 'Выбрать папку игры или gamedata в проводнике',
+  'gamedata-apply': 'Проверить путь, перечитать game.graph, конфиги и текстуры, сохранить settings.json',
+  'textures-input': 'Дополнительная папка текстур (DDS), если их нет внутри gamedata',
+  'textures-browse': 'Выбрать папку текстур в проводнике',
   'reset-style': 'Сбросить размеры и фон к значениям по умолчанию',
 };
 

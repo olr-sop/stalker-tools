@@ -213,8 +213,37 @@ details.help code {
 .style-row span { text-align: right; color: #cfe4f7; font-family: Consolas, monospace; }
 .row input[type="range"]#bg-opacity { width: 82px; }
 #st-start, #st-target { width: 100%; margin: 3px 0; }
-#gamedata-input { width: 100%; font-family: Consolas, monospace; font-size: 11px; }
-#gamedata-status { overflow-wrap: anywhere; }
+#gamedata-input, #textures-input {
+  width: 100%;
+  font-family: Consolas, monospace;
+  font-size: 11px;
+}
+#gamedata-status, #textures-status { overflow-wrap: anywhere; }
+.field-label {
+  margin: 7px 0 1px;
+  color: var(--muted);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.field-label code {
+  color: #b9d7ee;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.error-text {
+  margin-top: 6px;
+  color: #ff9b9b;
+  font-size: 10.5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.error-text:empty { display: none; }
+.setup-only { display: none; }
+body.setup-mode #sidebar .panel:not(#panel-game) { display: none; }
+body.setup-mode .setup-only { display: block; }
+body.setup-mode #canvas { cursor: default; pointer-events: none; }
+body.setup-mode #panel-game { border-color: #2f5b78; }
 .panel-subtitle {
   margin: 8px 0 3px;
   color: #9fc2da;

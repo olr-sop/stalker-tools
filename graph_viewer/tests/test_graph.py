@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import struct
 import sys
 import tempfile
@@ -36,13 +37,74 @@ from core.spawn_categories import SpawnCategories, load_spawn_categories  # noqa
 from core.texture_cache import TextureCache, sha256_file  # noqa: E402
 
 
+class PathResolutionTest(unittest.TestCase):
+    def _gamedata(self, root: Path) -> Path:
+        gamedata = root / "gamedata"
+        (gamedata / "config").mkdir(parents=True)
+        (gamedata / "config" / "system.ltx").write_text(
+            "[root]\n", encoding="cp1251")
+        (gamedata / "scripts").mkdir()
+        return gamedata
+
+    def test_direct_gamedata(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            gamedata = self._gamedata(root)
+            paths = GamePaths.from_value(gamedata)
+            self.assertEqual(paths.gamedata, gamedata.resolve())
+            self.assertEqual(paths.source, gamedata.resolve())
+
+    def test_workspace_root(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            gamedata = self._gamedata(root)
+            paths = GamePaths.from_value(root)
+            self.assertEqual(paths.gamedata, gamedata.resolve())
+            self.assertEqual(paths.source, root.resolve())
+
+    def test_does_not_guess_neighbour_gamedata(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self._gamedata(root / "nested")
+            other = root / "unpack"
+            other.mkdir()
+            with self.assertRaises(ValueError):
+                GamePaths.from_value(other)
+
+    def test_extra_texture_root(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            gamedata = self._gamedata(root)
+            textures = root / "unpack" / "textures"
+            map_file = textures / "ui" / "pda" / "map.dds"
+            map_file.parent.mkdir(parents=True)
+            map_file.write_bytes(b"")
+
+            paths = GamePaths.from_value(
+                gamedata, extra_texture_roots=[textures])
+            self.assertEqual(paths.texture_roots[0], textures.resolve())
+            self.assertEqual(paths.texture_file("ui/pda/map"), map_file.resolve())
+
+    def test_missing_extra_texture_root(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            gamedata = self._gamedata(root)
+            with self.assertRaises(ValueError):
+                GamePaths.from_value(
+                    gamedata, extra_texture_roots=[root / "missing"])
+
+
 class GraphParsingTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        value = os.environ.get("STALKER_GAMEDATA") or os.environ.get("GAMEDATA")
+        if not value:
+            raise unittest.SkipTest(
+                "set STALKER_GAMEDATA to a real game folder to run data tests")
         try:
-            cls.paths = GamePaths.discover()
-        except ValueError:
-            raise unittest.SkipTest("OLR gamedata not found")
+            cls.paths = GamePaths.from_value(value)
+        except ValueError as exc:
+            raise unittest.SkipTest(f"gamedata not usable: {exc}")
         cls.graph = read_game_graph(cls.paths.game_graph)
 
     def test_game_graph_totals(self):
@@ -178,7 +240,7 @@ class GraphParsingTest(unittest.TestCase):
     def test_all_spawn_objects(self):
         spawn = self.paths.spawn_file
         if spawn is None:
-            self.skipTest("global all.spawn/olr.spawn not found")
+            self.skipTest("global *.spawn not found")
         objects = read_all_spawn(spawn, len(self.graph.vertices))
         self.assertGreater(len(objects), 20000)
         self.assertTrue(all(item.graph_id < len(self.graph.vertices) for item in objects))

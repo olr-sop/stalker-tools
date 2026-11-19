@@ -1,4 +1,4 @@
-"""Spawn/ltx parsing for OLR smart terrains and respawners.
+"""Spawn/ltx parsing for X-Ray smart terrains and respawners.
 
 The viewer needs two things the game graph does not contain:
 

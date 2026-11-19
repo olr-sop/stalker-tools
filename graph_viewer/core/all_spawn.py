@@ -1,4 +1,4 @@
-"""Reader for global ``all.spawn`` / ``olr.spawn`` files.
+"""Reader for global ``*.spawn`` files.
 
 The game stores the global ALife spawn as an ``IReader`` chunk container:
 chunk 0 is the header, chunk 1 is the spawn graph, chunk 2 is the artefact

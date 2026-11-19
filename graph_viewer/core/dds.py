@@ -1,6 +1,6 @@
 """Minimal DDS decoder for the textures used by the graph viewer.
 
-Supports the formats that occur in OLR UI textures: DXT1 and DXT5.
+Supports the common X-Ray UI texture formats: DXT1 and DXT5.
 No external dependencies (zlib + struct only).
 """
 from __future__ import annotations

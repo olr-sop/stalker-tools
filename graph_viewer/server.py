@@ -18,6 +18,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from core.dds import dds_to_png, dds_to_png_auto
 from core.all_spawn import read_all_spawn, read_all_spawn_chunk
+from core.folder_picker import FolderPickerError, pick_folder
 from core.game_graph import (
     GameGraph,
     build_level_gct,
@@ -73,11 +74,24 @@ class LevelInfo:
 
 
 class ViewerState:
-    def __init__(self, paths: GamePaths, cache_dir: str | Path | None = None):
+    def __init__(self, paths: GamePaths | None = None,
+                 cache_dir: str | Path | None = None, *,
+                 suggested_game_path: str | None = None,
+                 suggested_textures: str | None = None):
         self.paths = paths
-        default_spawn = paths.spawn_file
-        self.active_spawn_name = default_spawn.name if default_spawn is not None else None
-        self.graph: GameGraph = load_game_graph(paths)
+        self.graph: GameGraph | None = None
+        self.suggested_game_path = suggested_game_path or ""
+        self.suggested_textures = suggested_textures or ""
+        self.active_spawn_name: str | None = None
+        if paths is not None:
+            default_spawn = paths.spawn_file
+            self.active_spawn_name = default_spawn.name if default_spawn is not None else None
+            self.graph = load_game_graph(paths)
+            if not self.suggested_game_path:
+                self.suggested_game_path = str(
+                    paths.source or paths.game_root or paths.gamedata)
+            if not self.suggested_textures and paths.extra_texture_roots:
+                self.suggested_textures = str(paths.extra_texture_roots[0])
         self._graph_json: dict | None = None
         self._meta: dict | None = None
         self._presets: list[dict] | None = None
@@ -95,13 +109,48 @@ class ViewerState:
         self._lock = threading.Lock()
 
     # ------------------------------------------------------------------ gamedata
-    def switch_gamedata(self, value: str) -> dict:
+    @property
+    def loaded(self) -> bool:
+        return self.paths is not None and self.graph is not None
+
+    def selection_payload(self) -> dict:
+        """Describe the selected game and texture folders for the UI."""
+        if self.paths is None:
+            return {
+                "loaded": False,
+                "game_path": self.suggested_game_path,
+                "gamedata": None,
+                "game_root": None,
+                "fsgame": None,
+                "textures": self.suggested_textures,
+                "texture_override": [],
+                "texture_roots": [],
+            }
+        paths = self.paths
+        return {
+            "loaded": True,
+            "game_path": str(paths.source or paths.game_root or paths.gamedata),
+            "gamedata": str(paths.gamedata),
+            "game_root": str(paths.game_root) if paths.game_root else str(paths.gamedata),
+            "fsgame": str(paths.fsgame) if paths.fsgame else None,
+            "textures": (str(paths.extra_texture_roots[0])
+                         if paths.extra_texture_roots else ""),
+            "texture_override": [str(path) for path in paths.extra_texture_roots],
+            "texture_roots": [str(path) for path in paths.texture_roots],
+        }
+
+    def switch_gamedata(self, value: str, textures: str | None = None) -> dict:
         """Validate and load a game root or gamedata without restarting."""
-        paths = GamePaths.from_value(value)
+        texture_values = [textures] if textures else []
+        paths = GamePaths.from_value(
+            value, extra_texture_roots=texture_values)
         graph = load_game_graph(paths)
         with self._lock:
             self.paths = paths
             self.graph = graph
+            self.suggested_game_path = str(
+                paths.source or paths.game_root or paths.gamedata)
+            self.suggested_textures = textures or ""
             default_spawn = paths.spawn_file
             self.active_spawn_name = default_spawn.name if default_spawn is not None else None
             self._graph_json = None
@@ -115,12 +164,9 @@ class ViewerState:
             self._spawn_objects = None
             self._section_paths = None
             self._textures.clear()
-        return {
-            "gamedata": str(paths.gamedata),
-            "game_root": str(paths.game_root) if paths.game_root else str(paths.gamedata),
-            "fsgame": str(paths.fsgame) if paths.fsgame else None,
-            "meta": self.meta(),
-        }
+        result = self.selection_payload()
+        result["meta"] = self.meta()
+        return result
 
     # ------------------------------------------------------------------ levels
     def level_by_name(self, name: str):
@@ -175,14 +221,18 @@ class ViewerState:
     def meta(self) -> dict:
         if self._meta is not None:
             return self._meta
+        paths = self.paths
+        graph = self.graph
+        if paths is None or graph is None:
+            return self.selection_payload()
         levels = []
-        for level in sorted(self.graph.levels.values(), key=lambda item: item.id):
+        for level in sorted(graph.levels.values(), key=lambda item: item.id):
             files = self.level_files(level.name)
             levels.append({
                 "id": level.id,
                 "name": level.name,
                 "section": level.section,
-                "vertices": sum(1 for v in self.graph.vertices if v.level_id == level.id),
+                "vertices": sum(1 for v in graph.vertices if v.level_id == level.id),
                 "ai": files["ai"],
                 "gct": files["gct"],
                 "spawn": files["spawn"],
@@ -190,22 +240,21 @@ class ViewerState:
                 "gct_nodes": files["gct_nodes"],
                 "ai_box": files["ai_box"],
             })
-        self._meta = {
-            "gamedata": str(self.paths.gamedata),
-            "game_root": str(self.paths.game_root) if self.paths.game_root else str(self.paths.gamedata),
-            "fsgame": str(self.paths.fsgame) if self.paths.fsgame else None,
-            "game_graph": str(self.graph.source),
-            "game_graph_embedded": not self.paths.game_graph.is_file(),
-            "graph_version": self.graph.version,
-            "graph_size": self.graph.size,
-            "graph_sha256": self.graph.sha256,
-            "vertex_count": len(self.graph.vertices),
-            "edge_count": sum(len(v.edges) for v in self.graph.vertices),
+        payload = self.selection_payload()
+        payload.update({
+            "game_graph": str(graph.source),
+            "game_graph_embedded": not paths.game_graph.is_file(),
+            "graph_version": graph.version,
+            "graph_size": graph.size,
+            "graph_sha256": graph.sha256,
+            "vertex_count": len(graph.vertices),
+            "edge_count": sum(len(v.edges) for v in graph.vertices),
             "levels": levels,
-            "level_stats": self.graph.level_stats(),
-            "level_links": self.graph.level_links(),
-            "one_way": len(self.graph.one_way_edges()),
-        }
+            "level_stats": graph.level_stats(),
+            "level_links": graph.level_links(),
+            "one_way": len(graph.one_way_edges()),
+        })
+        self._meta = payload
         return self._meta
 
     def graph_json(self) -> dict:
@@ -648,7 +697,7 @@ class ViewerState:
         return payload
 
     def simulation(self) -> dict:
-        """Return CS/CoP sim-board settlement data (empty for OLR/SoC)."""
+        """Return CS/CoP sim-board settlement data (empty for SoC-style)."""
         if self._simulation is not None:
             return self._simulation
         records = self._spawn_records() if self._active_spawn_file() is not None else []
@@ -656,6 +705,13 @@ class ViewerState:
             self.paths, self.smart_terrains()["smart_terrains"], records)
         self._simulation = payload
         return payload
+
+    def _missing_texture(self, relative: str | None) -> FileNotFoundError:
+        roots = self.paths.texture_roots
+        searched = ("; ".join(str(root) for root in roots)
+                    if roots else "no texture folders found")
+        return FileNotFoundError(
+            f"texture not found: {relative or '?'}. Searched: {searched}")
 
     def texture(self, kind: str, level_name: str | None = None,
                 variant: str | None = None) -> bytes:
@@ -665,13 +721,14 @@ class ViewerState:
             relative = global_map.get("texture") or "ui/pda/map"
             path = self.paths.texture_file(relative)
             if path is None:
-                raise FileNotFoundError("global map texture not found")
+                raise self._missing_texture(relative)
             converter = lambda source: dds_to_png_auto(source, max_side=2048)  # noqa: E731
             cache_name = "global_map"
         elif kind == "ai_arrows":
+            relative = "ed/ed_ai_arrows_01"
             path = self.paths.ai_arrows_texture
             if path is None:
-                raise FileNotFoundError("AI arrows texture not found")
+                raise self._missing_texture(relative)
             converter = lambda source: dds_to_png(source)  # noqa: E731
             cache_name = "ai_arrows"
         elif kind == "level":
@@ -684,7 +741,7 @@ class ViewerState:
                 raise ValueError(f"unknown texture variant for {level_name}: {variant}")
             path = self.paths.texture_file(relative)
             if path is None:
-                raise FileNotFoundError(f"level texture not found for {level_name}")
+                raise self._missing_texture(relative)
             converter = lambda source: dds_to_png_auto(source, max_side=1024)  # noqa: E731
             suffix = re.sub(r"[^A-Za-z0-9_.-]+", "_", variant) if variant else "base"
             cache_name = f"level_{level_name}_{suffix}"
@@ -836,6 +893,11 @@ class ViewerHandler(BaseHTTPRequestHandler):
             if path == "/favicon.ico":
                 self._send(HTTPStatus.NO_CONTENT, b"", "image/x-icon")
                 return
+            if (path.startswith("/api/")
+                    and path not in ("/api/meta", "/api/gamedata")
+                    and not self.state.loaded):
+                self._error(HTTPStatus.CONFLICT, "game path is not selected")
+                return
             if path == "/api/meta":
                 self._json(self.state.meta())
                 return
@@ -857,12 +919,7 @@ class ViewerHandler(BaseHTTPRequestHandler):
                 self._json(self.state.config_text(relative))
                 return
             if path == "/api/gamedata":
-                paths = self.state.paths
-                self._json({
-                    "gamedata": str(paths.gamedata),
-                    "game_root": str(paths.game_root) if paths.game_root else str(paths.gamedata),
-                    "fsgame": str(paths.fsgame) if paths.fsgame else None,
-                })
+                self._json(self.state.selection_payload())
                 return
             if path == "/api/smart_terrains":
                 self._json(self.state.smart_terrains())
@@ -919,14 +976,27 @@ class ViewerHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
         path = unquote(parsed.path)
-        if path not in ("/api/gamedata", "/api/spawns"):
+        if path not in ("/api/gamedata", "/api/spawns", "/api/pick-folder"):
             self._error(HTTPStatus.NOT_FOUND, "not found")
             return
         try:
             length = int(self.headers.get("Content-Length") or 0)
             raw = self.rfile.read(length) if length > 0 else b"{}"
             payload = json.loads(raw.decode("utf-8") or "{}")
+            if path == "/api/pick-folder":
+                initial = payload.get("initial") if isinstance(payload, dict) else None
+                title = payload.get("title") if isinstance(payload, dict) else None
+                selected = pick_folder(
+                    initial if isinstance(initial, str) else None,
+                    title if isinstance(title, str) and title.strip()
+                    else "Выберите папку",
+                )
+                self._json({"path": selected})
+                return
             if path == "/api/spawns":
+                if not self.state.loaded:
+                    self._error(HTTPStatus.CONFLICT, "game path is not selected")
+                    return
                 name = payload.get("name") if isinstance(payload, dict) else None
                 if not isinstance(name, str) or not name.strip():
                     raise ValueError("name is required")
@@ -936,19 +1006,36 @@ class ViewerHandler(BaseHTTPRequestHandler):
             value = payload.get("path") if isinstance(payload, dict) else None
             if not isinstance(value, str) or not value.strip():
                 raise ValueError("path is required")
-            result = self.state.switch_gamedata(value.strip())
+            raw_textures = payload.get("textures") if isinstance(payload, dict) else None
+            if raw_textures is not None and not isinstance(raw_textures, str):
+                raise ValueError("textures must be a string")
+            textures = raw_textures.strip() if raw_textures else ""
+            result = self.state.switch_gamedata(value.strip(), textures or None)
             settings = load_settings(SETTINGS_PATH)
-            settings["gamedata"] = result.get("game_root") or result["gamedata"]
+            settings["game_path"] = result["game_path"]
+            settings["gamedata"] = result["gamedata"]
+            if textures:
+                settings["textures"] = textures
+            else:
+                settings.pop("textures", None)
             result["saved"] = save_settings(SETTINGS_PATH, settings)
             self._json(result)
+        except FolderPickerError as exc:
+            self._error(HTTPStatus.SERVICE_UNAVAILABLE, str(exc))
         except (ValueError, FileNotFoundError) as exc:
             self._error(HTTPStatus.BAD_REQUEST, str(exc))
         except Exception as exc:  # noqa: BLE001
             self._error(HTTPStatus.INTERNAL_SERVER_ERROR, f"{type(exc).__name__}: {exc}")
 
 
-def build_server(paths: GamePaths, host: str, port: int) -> ThreadingHTTPServer:
-    state = ViewerState(paths)
+def build_server(paths: GamePaths | None, host: str, port: int, *,
+                 suggested_game_path: str | None = None,
+                 suggested_textures: str | None = None) -> ThreadingHTTPServer:
+    state = ViewerState(
+        paths,
+        suggested_game_path=suggested_game_path,
+        suggested_textures=suggested_textures,
+    )
     handler = type("BoundViewerHandler", (ViewerHandler,), {"state": state})
     server = ThreadingHTTPServer((host, port), handler)
     return server

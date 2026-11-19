@@ -15,20 +15,38 @@
     <div class="brand-sub" id="meta-line">загрузка…</div>
   </header>
 
-  <section class="panel">
+  <section class="panel" id="panel-game">
     <div class="panel-title">Игра / геймдата</div>
+    <div class="field-label">Папка игры или <code>gamedata</code></div>
     <input id="gamedata-input" type="text" spellcheck="false"
+           placeholder="путь к папке игры или gamedata"
            title="Путь к папке игры с fsgame.ltx или к gamedata; после смены данные перечитываются">
     <div class="row">
+      <button id="gamedata-browse" title="Выбрать папку в проводнике">Обзор…</button>
       <button id="gamedata-apply" class="primary"
               title="Проверить путь, перечитать game.graph и текстуры, сохранить settings.json">
-        Сменить
+        Загрузить
       </button>
       <span id="gamedata-status" class="small muted"></span>
     </div>
+
+    <div class="field-label">Папка текстур <span class="muted">(необязательно)</span></div>
+    <input id="textures-input" type="text" spellcheck="false"
+           placeholder="распакованные DDS, если их нет внутри gamedata"
+           title="Дополнительная папка текстур; ищется раньше gamedata/textures">
+    <div class="row">
+      <button id="textures-browse" title="Выбрать папку текстур в проводнике">Обзор…</button>
+      <span id="textures-status" class="small muted"></span>
+    </div>
+
     <div class="hint">
-      Можно указать папку игры с <code>fsgame.ltx</code>, папку
-      <code>gamedata</code>.
+      Можно указать папку игры с <code>fsgame.ltx</code>, саму
+      <code>gamedata</code> или папку, внутри которой лежит
+      <code>gamedata</code>. Viewer ничего не загружает, пока путь не выбран.
+    </div>
+    <div class="error-text" id="gamedata-error"></div>
+    <div class="hint setup-only" id="setup-hint">
+      Сначала выберите путь и нажмите <b>«Загрузить»</b>.
     </div>
   </section>
 

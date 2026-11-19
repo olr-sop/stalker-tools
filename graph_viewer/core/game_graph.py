@@ -1,4 +1,4 @@
-"""Game graph / level data parsing for the OLR graph viewer."""
+"""Game graph / level data parsing for the X-Ray graph viewer."""
 from __future__ import annotations
 
 import hashlib
@@ -273,7 +273,7 @@ def read_game_graph_bytes(data: bytes, source: str | Path = "<memory>") -> GameG
         raise ValueError(f"edge count mismatch: header={edge_count}, actual={actual_edges}")
 
     # CS/CoP embed per-level cross tables in the game.graph payload after
-    # vertices, edges and death points. SoC/OLR keep them in separate
+    # vertices, edges and death points. SoC-style data keeps them in separate
     # ``level.gct`` files, so this map is empty there.
     cross_tables: dict[int, bytes] = {}
     cross_start = (

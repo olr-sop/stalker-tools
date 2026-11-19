@@ -1,4 +1,4 @@
-"""Parse creature ``terrain`` masks from OLR config files."""
+"""Parse creature ``terrain`` masks from X-Ray config files."""
 from __future__ import annotations
 
 import re

@@ -11,26 +11,20 @@ from __future__ import annotations
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterable, Optional
+from typing import Iterable
 
 TOOL_DIR = Path(__file__).resolve().parents[1]
 TOOLS_DIR = TOOL_DIR.parent
 if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
-from shared.paths import find_workspace, is_valid_gamedata
+from shared.paths import is_valid_gamedata
 
 WEB_DIR = TOOL_DIR / "web"
 
 _FSGAME_NAMES = {"fsgame.ltx"}
-_FSGAME_SUBDIRS = (
-    "OLR",
-    "bin",
-    "OLR/bin",
-    "bin/Win32/Release",
-    "OLR/bin/Win32/Release",
-)
 _FS_ROOT = "$fs_root$"
+_CONFIG_NAMES = ("config", "configs")
 
 
 def _read_fsgame(path: Path) -> dict[str, tuple[str, str]]:
@@ -95,44 +89,23 @@ def _resolve_fs_paths(entries: dict[str, tuple[str, str]],
     return resolved
 
 
-def _fsgame_candidates(value: Path) -> list[Path]:
-    """Return plausible ``fsgame.ltx`` locations for a selected folder."""
-    result: list[Path] = []
-    seen: set[Path] = set()
-
-    def add(candidate: Path) -> None:
-        try:
-            resolved = candidate.resolve()
-        except OSError:
-            return
-        if resolved in seen or not resolved.is_file():
-            return
-        seen.add(resolved)
-        result.append(resolved)
-
-    selected = value.expanduser()
-    if selected.is_file():
-        if selected.name.lower() in _FSGAME_NAMES:
-            add(selected)
-        selected = selected.parent
-    if not selected.is_dir():
-        return result
-
-    # The game root itself and up to three parent levels.
-    add(selected / "fsgame.ltx")
-    for parent in selected.parents[:3]:
-        add(parent / "fsgame.ltx")
-    # Workspace layouts commonly keep the game in OLR/ or bin/.
-    for relative in _FSGAME_SUBDIRS:
-        add(selected / relative / "fsgame.ltx")
-    return result
+def _has_gamedata_layout(path: Path | None) -> bool:
+    """True when *path* looks like a usable gamedata folder."""
+    if path is None or not path.is_dir():
+        return False
+    if is_valid_gamedata(path):
+        return True
+    for name in _CONFIG_NAMES:
+        if (path / name / "system.ltx").is_file():
+            return True
+    return (path / "game.graph").is_file() and (path / "levels").is_dir()
 
 
 def _usable_gamedata(gamedata: Path | None,
                      fs_paths: dict[str, Path] | None = None) -> bool:
-    if gamedata is None:
+    if gamedata is None or not gamedata.is_dir():
         return False
-    if is_valid_gamedata(gamedata):
+    if _has_gamedata_layout(gamedata):
         return True
     if fs_paths:
         config = fs_paths.get("$game_config$")
@@ -141,40 +114,84 @@ def _usable_gamedata(gamedata: Path | None,
         scripts = fs_paths.get("$game_scripts$")
         if scripts is not None and scripts.is_dir():
             return True
-    return (gamedata / "game.graph").is_file()
+    return False
 
 
-def _find_nearby_gamedata(value: Path) -> Path | None:
-    """Best-effort fallback when fsgame is absent or points elsewhere."""
-    if value.is_file():
-        value = value.parent
-    candidates: list[Path] = []
+def _resolve_texture_roots(values: Iterable[str | Path]) -> list[Path]:
+    """Validate explicitly selected texture folders."""
+    result: list[Path] = []
     seen: set[Path] = set()
-
-    def add(candidate: Path) -> None:
+    for value in values:
+        candidate = Path(value).expanduser()
         try:
             resolved = candidate.resolve()
         except OSError:
-            return
+            continue
+        if not resolved.is_dir():
+            raise ValueError(f"texture folder not found: {resolved}")
         if resolved not in seen:
             seen.add(resolved)
-            candidates.append(resolved)
+            result.append(resolved)
+    return result
 
-    add(value)
-    for root in (value, *value.parents[:2]):
-        add(root / "gamedata")
-        add(root / "OLR" / "gamedata")
-        for parent in (root, root / "OLR"):
-            try:
-                for child in parent.iterdir():
-                    if child.is_dir() and child.name.lower().startswith("gamedata"):
-                        add(child)
-            except OSError:
-                pass
+
+def _expand_texture_root(root: Path) -> list[Path]:
+    """Expand a user-selected folder into plausible ``textures`` roots."""
+    candidates: list[Path] = []
+    if root.name.lower() == "textures":
+        candidates.append(root)
+    else:
+        candidates.extend((
+            root / "textures",
+            root / "gamedata" / "textures",
+            root,
+        ))
+    result: list[Path] = []
+    seen: set[Path] = set()
     for candidate in candidates:
-        if is_valid_gamedata(candidate):
-            return candidate
-    return None
+        try:
+            resolved = candidate.resolve()
+        except OSError:
+            continue
+        if resolved in seen or not resolved.is_dir():
+            continue
+        seen.add(resolved)
+        result.append(resolved)
+    return result
+
+
+def _paths_from_fsgame(fsgame: Path, extra_texture_roots: list[Path],
+                       source: Path) -> "GamePaths":
+    """Build paths from an explicitly selected ``fsgame.ltx``."""
+    entries = _read_fsgame(fsgame)
+    if not entries:
+        raise ValueError(f"fsgame.ltx is empty or unreadable: {fsgame}")
+
+    game_root = fsgame.parent.resolve()
+    fs_paths = _resolve_fs_paths(entries, game_root)
+    gamedata = fs_paths.get("$game_data$")
+    if gamedata is None:
+        config = fs_paths.get("$game_config$")
+        if config is not None:
+            gamedata = config.parent
+    if not _usable_gamedata(gamedata, fs_paths):
+        direct = game_root / "gamedata"
+        if direct != gamedata and _usable_gamedata(direct, fs_paths):
+            gamedata = direct
+    if not _usable_gamedata(gamedata, fs_paths):
+        found = gamedata.resolve() if gamedata is not None else "not set"
+        raise ValueError(
+            f"fsgame.ltx does not point to a usable gamedata: {fsgame}\n"
+            f"$game_data$ = {found}"
+        )
+    return GamePaths(
+        gamedata=gamedata.resolve(),
+        game_root=game_root,
+        fsgame=fsgame.resolve(),
+        fs_paths=fs_paths,
+        extra_texture_roots=extra_texture_roots,
+        source=source.resolve(),
+    )
 
 
 @dataclass
@@ -183,58 +200,71 @@ class GamePaths:
     game_root: Path | None = None
     fsgame: Path | None = None
     fs_paths: dict[str, Path] = field(default_factory=dict)
+    extra_texture_roots: list[Path] = field(default_factory=list)
+    source: Path | None = None
 
     @classmethod
-    def from_value(cls, value: str | Path) -> "GamePaths":
-        """Accept a game root, ``fsgame.ltx``, gamedata or workspace root."""
-        selected = Path(value).expanduser()
-        for fsgame in _fsgame_candidates(selected):
-            entries = _read_fsgame(fsgame)
-            if not entries:
-                continue
-            game_root = fsgame.parent.resolve()
-            fs_paths = _resolve_fs_paths(entries, game_root)
-            gamedata = fs_paths.get("$game_data$")
-            if gamedata is None:
-                config = fs_paths.get("$game_config$")
-                if config is not None:
-                    gamedata = config.parent
-            if not _usable_gamedata(gamedata, fs_paths):
-                gamedata = _find_nearby_gamedata(game_root)
-            if gamedata is not None:
-                return cls(
-                    gamedata=gamedata.resolve(),
-                    game_root=game_root,
-                    fsgame=fsgame,
-                    fs_paths=fs_paths,
-                )
+    def from_value(
+        cls,
+        value: str | Path,
+        *,
+        extra_texture_roots: Iterable[str | Path] = (),
+    ) -> "GamePaths":
+        """Resolve an explicitly selected game folder or gamedata.
 
-        gamedata = _find_nearby_gamedata(selected)
-        if gamedata is not None:
-            return cls(gamedata=gamedata.resolve(), game_root=gamedata.parent)
+        Only the selected folder is inspected (plus its direct ``gamedata``
+        child, so a distribution root can be selected).  Parent folders and
+        unrelated ``gamedata*`` siblings are never guessed: selecting a
+        random folder is an error instead of silently loading a neighbouring
+        game.
+        """
+        selected = Path(value).expanduser()
+        try:
+            selected = selected.resolve()
+        except OSError:
+            pass
+        textures = _resolve_texture_roots(extra_texture_roots)
+
+        if selected.is_file():
+            if selected.name.lower() not in _FSGAME_NAMES:
+                raise ValueError(
+                    f"expected fsgame.ltx or a game folder, got file: {selected}")
+            return _paths_from_fsgame(selected, textures, selected)
+        if not selected.is_dir():
+            raise ValueError(f"path not found: {selected}")
+
+        fsgame = selected / "fsgame.ltx"
+        if fsgame.is_file():
+            return _paths_from_fsgame(fsgame, textures, selected)
+
+        if _has_gamedata_layout(selected):
+            return cls(
+                gamedata=selected,
+                game_root=selected.parent,
+                extra_texture_roots=textures,
+                source=selected,
+            )
+
+        candidate = selected / "gamedata"
+        if _has_gamedata_layout(candidate):
+            return cls(
+                gamedata=candidate.resolve(),
+                game_root=selected,
+                extra_texture_roots=textures,
+                source=selected,
+            )
+
         raise ValueError(
-            "game folder or gamedata not found; pass the game root "
-            "(with fsgame.ltx) or gamedata"
+            f"game folder or gamedata not found in: {selected}\n"
+            "Expected fsgame.ltx, a gamedata folder "
+            "(config[/configs]/system.ltx + scripts), "
+            "or a folder containing gamedata/."
         )
 
     @classmethod
     def from_gamedata(cls, value: str | Path) -> "GamePaths":
         """Backward-compatible alias for :meth:`from_value`."""
         return cls.from_value(value)
-
-    @classmethod
-    def discover(cls, value: Optional[str | Path] = None) -> "GamePaths":
-        if value:
-            return cls.from_value(value)
-        workspace = find_workspace(TOOL_DIR)
-        for candidate in (workspace / "OLR", workspace / "gamedata", workspace):
-            try:
-                return cls.from_value(candidate)
-            except ValueError:
-                continue
-        raise ValueError(
-            "game folder or gamedata not found; pass --gamedata <game or gamedata>"
-        )
 
     def fs_path(self, name: str) -> Path | None:
         return self.fs_paths.get(name.lower())
@@ -336,14 +366,20 @@ class GamePaths:
 
     @property
     def texture_roots(self) -> list[Path]:
-        workspace = find_workspace(TOOL_DIR)
-        candidates = [
+        """Texture folders derived from the selected game, plus overrides.
+
+        Explicitly selected texture folders are searched first.  There is no
+        hardcoded workspace/unpack path: if textures live outside gamedata,
+        the caller must pass them via ``extra_texture_roots``.
+        """
+        candidates: list[Path | None] = []
+        for root in self.extra_texture_roots:
+            candidates.extend(_expand_texture_root(root))
+        candidates.extend((
             self.fs_path("$game_textures$"),
             self.gamedata / "textures",
-            workspace / "gamedata_unpack_patch4" / "textures",
-            workspace / "textures",
             self.game_root / "textures" if self.game_root else None,
-        ]
+        ))
         return [path for path in self._unique(candidates) if path.is_dir()]
 
     @property
@@ -390,13 +426,12 @@ class GamePaths:
 
     @property
     def spawn_file(self) -> Path | None:
-        """Return the preferred global spawn (all.spawn/olr.spawn/largest)."""
+        """Return the preferred global spawn (all.spawn, else the largest)."""
         files = self.spawn_files
         if not files:
             return None
         preferred = [
             self.spawns_dir / "all.spawn",
-            self.spawns_dir / "olr.spawn",
             self.gamedata / "all.spawn",
         ]
         for candidate in preferred:
