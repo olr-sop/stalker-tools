@@ -111,7 +111,7 @@ stalker_tools/
     settings.py      — settings.json, валидация gamedata
     icons.py         — конвертация DDS/PNG → локальный PNG
     style.py         — общий light-стиль Tk (как в death_manager_lab)
-    assets/icons_equipment.png — общий атлас иконок
+    assets/icons_equipment.png — общий атлас иконок (сетка 50×50)
   trade_editor/
     main.py          — entry point
     trade_editor.py  — совместимый запуск (обёртка)

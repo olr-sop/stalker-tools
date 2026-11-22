@@ -7,8 +7,8 @@
 - `<gamedata>\config` — INI/XML;
 - `<gamedata>\scripts\death_manager.script` — список сообществ;
 - `<gamedata>\scripts\olr_newnpc_eqp.script` — таблицы оружия;
-- иконки: общий атлас лежит в `..\shared\assets\icons_equipment.png`;
-  ничего не ищется и не конвертируется при запуске.
+- иконки: общий атлас `..\shared\assets\icons_equipment.png`
+  (сетка 50×50); при запуске ничего не ищется и не конвертируется.
 
 Всё, кроме gamedata, лежит внутри папки `stalker_tools`: код программы,
 `docs`, `settings.json`, `backups` и общий `shared`. Папку можно копировать
@@ -44,7 +44,7 @@ pip install -r requirements.txt
 run_death_manager.cmd
 ```
 
-Нужен Python 3.10+ с `Pillow` и `tkinter`. На текущей машине проверено: Python 3.13.3, Pillow 11.2.1.
+Нужен Python 3.10+ с `Pillow` 10+ и `tkinter`. Проверено на Python 3.13 и Pillow 13.
 
 ## Вкладки
 
@@ -84,14 +84,16 @@ run_death_manager.cmd
 
 ## CLI
 
+Из корня `stalker_tools`:
+
 ```bat
-python main.py --cli --community stalker --rank 450 --level l01_escape --difficulty 1 ^
+python death_manager_lab\main.py --cli --community stalker --rank 450 --level l01_escape --difficulty 1 ^
     --slot1 wpn_pm --slot2 wpn_ak74
 
-python main.py --lint
-python main.py --spawn-profile sim_stalker_novice_default1
-python main.py --character sim_stalker_novice
-python main.py --sim --runs 5000 --seed 1 --community stalker --rank 450
+python death_manager_lab\main.py --lint
+python death_manager_lab\main.py --spawn-profile sim_stalker_novice_default1
+python death_manager_lab\main.py --character sim_stalker_novice
+python death_manager_lab\main.py --sim --runs 5000 --seed 1 --community stalker --rank 450
 ```
 
 ## Важно про модель
@@ -113,5 +115,5 @@ python main.py --sim --runs 5000 --seed 1 --community stalker --rank 450
 
 ## Документация
 
-- `docs\death_manager.md` — как всё работает.
-- `docs\death_manager_issues.md` — найденные проблемы и мёртвые записи.
+- [death_manager.md](death_manager.md) — как всё работает.
+- [death_manager_issues.md](death_manager_issues.md) — найденные проблемы и мёртвые записи.

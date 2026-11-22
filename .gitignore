@@ -4,3 +4,10 @@ settings.json
 cache/
 backups/
 out/
+
+# Local environments and IDE state
+.venv/
+venv/
+.idea/
+.vscode/
+*.log

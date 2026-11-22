@@ -8,7 +8,7 @@
 | `settings.py` | чтение/запись `settings.json`, проверка и поиск `gamedata` |
 | `icons.py` | конвертация DDS/PNG-атласа в локальный PNG |
 | `style.py` | общий светлый Tk-стиль (clam, Segoe UI) и палитра карточек |
-| `assets/icons_equipment.png` | единый атлас иконок для обеих программ (сетка 50×50) |
+| `assets/icons_equipment.png` | общий атлас иконок проекта (сетка 50×50) |
 
 Инструменты добавляют корень `stalker_tools` в `sys.path` и импортируют:
 

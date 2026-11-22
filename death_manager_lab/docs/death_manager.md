@@ -498,7 +498,7 @@ P(>=1 artefact) = P(capsule) * (1 - (1 - chance) ^ max_artefacts)
 Интерактивный просмотрщик/редактор: папка `stalker_tools/death_manager_lab`.
 Он повторяет формулы выше, показывает иконки предметов и позволяет править конфиги в песочнице с сохранением по кнопке.
 
-Документы лежат в `death_manager_lab/docs` и дублируются в `Q:\OLRDev\docs\gameplay`.
+Документы лежат в `death_manager_lab/docs`.
 
 Запуск из корня `stalker_tools`:
 

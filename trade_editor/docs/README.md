@@ -90,9 +90,11 @@ python trade_editor\main.py --check
 
 ## Найденные баги (кратко)
 
-Валидатор редактора нашёл **9 битых строк** в `trade_dolg.ltx` / `trade_trader.ltx` /
-`trade_ecolog.ltx` (десятичные запятые и пропущенные запятые) плюс **3
-структурные ошибки** в `trade_empty.ltx`. Из-за десятичных запятых
+На момент ресёрча валидатор редактора нашёл **9 битых строк** в
+`trade_dolg.ltx` / `trade_trader.ltx` / `trade_ecolog.ltx` (десятичные
+запятые и пропущенные запятые) плюс **3 структурные ошибки** в
+`trade_empty.ltx`. Точные числа зависят от версии gamedata — актуальный
+список даёт `python trade_editor\main.py --check`. Из-за десятичных запятых
 `_GetItemCount()` видит 1 или 3 параметра вместо 2, а `THROW3` прерывает
 `CTradeParameters::process` / `CPurchaseList::process`.
 
