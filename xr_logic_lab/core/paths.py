@@ -26,6 +26,7 @@ PATH_FIELDS = {
     "path",
     "point",
     "look",
+    "center_point",
 }
 PATH_RE = re.compile(r"^(path|point|look)\d+$")
 
@@ -118,19 +119,21 @@ def load_spawn_paths(gamedata: Path) -> set[str]:
     return names
 
 
-def path_exists(name: str, known_paths: set[str] | frozenset[str]) -> bool:
+def path_exists(name: str, known_paths: set[str] | frozenset[str], *, min_suffix: int = 5) -> bool:
     """Return True for an exact path or a gulag-prefixed path.
 
     ``xr_gulag`` builds patrol names as ``<smart_terrain>_<cfg value>``, so a
     config job may legitimately refer to ``camp_center_task`` while the
-    spawn storage contains ``esc_lager_camp_center_task``.
+    spawn storage contains ``esc_lager_camp_center_task``.  Gulag validation
+    may lower *min_suffix* because ``center_point`` values such as ``kamp``
+    are valid short suffixes.
     """
     value = name.strip().lower()
     if not value:
         return False
     if value in known_paths:
         return True
-    if len(value) < 5:
+    if len(value) < min_suffix:
         return False
     suffix = "_" + value
     return any(item.endswith(suffix) for item in known_paths)

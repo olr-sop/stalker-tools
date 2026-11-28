@@ -35,6 +35,8 @@ const state = {
   graph: null,
   spawn: [],
   spawnCfg: null,
+  gulag: [],
+  gulagMode: false,
   pendingEdit: null,
   editorSource: null,
   meta: null,
@@ -916,6 +918,7 @@ async function openSpawn(name) {
     const data = await api("/api/spawn/object?name=" + encodeURIComponent(name));
     state.currentPath = data.path;
     state.fileEncoding = "cp1251";
+    state.gulagMode = false;
     state.activeRange = null;
     state.activeNode = null;
     state.analysisTarget = null;
@@ -935,8 +938,69 @@ async function openSpawn(name) {
 }
 
 // ---------------------------------------------------------------------------
-// Modal helpers
+// Gulag jobs
 // ---------------------------------------------------------------------------
+async function loadGulag() {
+  const box = $("gulag-list");
+  box.textContent = "загружаю gulag_*.ltx…";
+  try {
+    const data = await api("/api/gulag");
+    state.gulag = data.jobs || [];
+    renderGulagList();
+    setStatus(`gulag: ${state.gulag.length} работ`);
+  } catch (err) {
+    box.textContent = String(err);
+  }
+}
+
+function renderGulagList() {
+  const filter = $("gulag-filter").value.trim().toLowerCase();
+  const list = $("gulag-list");
+  list.textContent = "";
+  let shown = 0;
+  for (const item of state.gulag) {
+    const haystack = `${item.root} ${item.source} ${item.scheme}`.toLowerCase();
+    if (filter && !haystack.includes(filter)) continue;
+    if (shown >= 500) break;
+    const row = el("div", "scheme-item");
+    if (state.currentPath === `${item.source}#${item.root}`) row.classList.add("active");
+    const flags = item.template ? "template" : item.test ? "test" : item.scheme;
+    row.append(el("span", "", item.root), el("span", "type", flags));
+    row.title = `${item.source}:${item.line} · active=${item.active}`;
+    row.addEventListener("click", () => openGulagJob(item.root));
+    list.append(row);
+    shown += 1;
+  }
+  if (!shown) list.textContent = "Ничего не найдено.";
+}
+
+async function openGulagJob(root) {
+  state.selectedScheme = null;
+  state.gulagMode = true;
+  renderSchemeList();
+  activateSideTab("gulag");
+  setStatus("загружаю gulag-работу…");
+  try {
+    const data = await api("/api/gulag/job?name=" + encodeURIComponent(root));
+    state.currentPath = data.path;
+    state.fileEncoding = "cp1251";
+    state.gulagMode = true;
+    state.fileExternal = true;
+    state.dirty = false;
+    state.activeRange = null;
+    state.activeNode = null;
+    state.analysisTarget = null;
+    $("current-file").textContent = data.path;
+    $("editor").value = data.text;
+    hideCfg();
+    renderHighlight();
+    await analyze();
+    markCheckActive();
+    if (data.line) setTimeout(() => focusSection(data.line), 0);
+  } catch (err) {
+    setStatus("не удалось загрузить gulag-работу", "err");
+  }
+}
 function openModal(title, body) {
   $("modal-title").textContent = title;
   const box = $("modal-body");
@@ -1188,6 +1252,7 @@ async function openPath(path, keepSide = false, line = 0) {
   state.currentPath = path;
   state.selectedScheme = null;
   state.spawnCfg = null;
+  state.gulagMode = false;
   state.activeRange = null;
   state.activeNode = null;
   state.analysisTarget = null;
@@ -1233,6 +1298,7 @@ function newFile() {
   if (state.dirty && !confirm("Несохранённые изменения будут потеряны. Создать новый файл?")) return;
   state.currentPath = null;
   state.fileExternal = true;
+  state.gulagMode = false;
   state.dirty = true;
   $("current-file").textContent = "Новый LTX (не сохранён)";
   $("editor").value = NEW_FILE_TEMPLATE;
@@ -1260,6 +1326,7 @@ async function loadLocalFile(file) {
     }
     text = text.replace(/^\uFEFF/, "");
     state.currentPath = file.name;
+    state.gulagMode = false;
     state.fileExternal = true;
     state.fileEncoding = encoding;
     state.dirty = false;
@@ -1335,7 +1402,7 @@ async function analyze() {
     const data = await api("/api/analyze", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, path: state.currentPath || "<editor>", ...simParams() }),
+      body: JSON.stringify({ text, path: state.currentPath || "<editor>", gulag: state.gulagMode, ...simParams() }),
     });
     state.diags = data.diagnostics || [];
     state.trace = data.trace || null;
@@ -1707,6 +1774,7 @@ function activateSideTab(view) {
   document.querySelector(".layout").classList.toggle("catalog-mode", view === "catalog");
   document.querySelector(".layout").classList.toggle("check-mode", view === "check");
   if (view === "spawn" && !state.spawn.length) loadSpawn();
+  if (view === "gulag" && !state.gulag.length) loadGulag();
 }
 
 function init() {
@@ -1780,6 +1848,7 @@ function init() {
   });
   $("scheme-filter").addEventListener("input", renderSchemeList);
   $("spawn-filter").addEventListener("input", renderSpawnList);
+  $("gulag-filter").addEventListener("input", renderGulagList);
   for (const tab of document.querySelectorAll(".side-tab")) {
     tab.addEventListener("click", () => {
       if (tab.dataset.view === "check") openCheckTab();

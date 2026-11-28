@@ -641,7 +641,7 @@ GET  /api/docs/<path>
 - 204 field hints, symbol hover (functions/infoportions);
 - graph pan/zoom, section selection;
 - spawn cfg preview, OLR custom badges, corrected trade/follower cards;
-- UI audit removed; 67 tests.
+- UI audit removed; 73 tests.
 
 
 ### 2026-11-29 — навигация и русский UI
@@ -649,4 +649,22 @@ GET  /api/docs/<path>
 - line numbers, active section overlay, graph node hover/active;
 - detail expand, cfg click, spawn cfg diagnostics;
 - Russian diagnostics + full XL rulebook (58);
-- symbol modal actions; save preserves tree/scroll; 67 tests.
+- symbol modal actions; save preserves tree/scroll; 73 tests.
+
+
+### 2026-11-29 — GULAG LTX research
+
+- `logic@job` ≠ `[logic]`; нужен synthetic root per job.
+- static/dynamic LTX; 319 sections / 138 jobs / 10 schemes.
+- path prefix `<gname>_`, `center_point` + `_task`, short suffix.
+- helper section taxonomy; test/template jobs.
+- full doc: `GULAG_LTX.md`; implementation not started.
+
+
+### 2026-11-29 — GULAG first slice
+
+- `core/gulag.py`: static jobs, source/line, synthetic `[logic]`.
+- `gulag` CLI and UI tab Gulag.
+- job-scoped graph/validation, short gulag paths, `center_point`.
+- 138 jobs / 117 referenced / 8 P2 / 73 tests.
+- Next: dynamic LTX, helper-target IDs, golden gulag cases.

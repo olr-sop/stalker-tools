@@ -863,7 +863,7 @@ Deep cards, golden-тесты, AI-пути, spawn, визуальный реда
 - Подсветка infop/effect; hover/click для функций и инфопорций.
 - Spawn cfg preview; OLR custom badge; исправлены карточки OLR-схем.
 - UI-аудит удалён; trace/XL — модальные окна.
-- 67 тестов.
+- 73 теста.
 
 
 ---
@@ -877,7 +877,7 @@ Deep cards, golden-тесты, AI-пути, spawn, визуальный реда
 - Русские diagnostics (`messages_ru.py`) и полный `rulebook.py` (58 кодов) + `/api/xl_codes`.
 - Symbol modal: заголовок «Инфопорция/Функция», «Скопировать», «Вставить в трассировку».
 - Сохранение не перезагружает дерево.
-- 67 тестов.
+- 73 теста.
 
 
 ---
@@ -888,3 +888,27 @@ Deep cards, golden-тесты, AI-пути, spawn, визуальный реда
 - sectionTokenAt + showSectionTooltip + highlightSectionToken;
 - click по `walker`/`walker2`/`meet@x` подсвечивает блок секции;
 - graph active node синхронизируется.
+
+
+---
+
+## Шаг 27 — 2026-11-29 — ресёрч GULAG LTX (без реализации)
+
+- Разобраны static/dynamic gulag LTX и полный путь job → `setup_logic`.
+- Зафиксированы `logic@` roots, helper-секции, path-префиксы, `center_point`.
+- Собраны цифры: 319 секций, 138 работ, 10 схем, 117 referenced, 21 шаблон.
+- Найдены 8 path-заглушек и 7 текущих P2 (включая `danger_condition@gar_angar_seryi`).
+- Написан `GULAG_LTX.md` и план этапов; код не менялся.
+
+
+---
+
+## Шаг 28 — 2026-11-29 — GULAG LTX: первый срез
+
+- `core/gulag.py`: jobs, source/line, referenced roots, synthetic `[logic]`,
+  job-scoped sections, `job_text` с сохранением source line numbers.
+- `validate_gulag_job`: 0 P0/P1 на referenced; 8 P2 на корпусе.
+- `gulag` CLI: list/job/summary.
+- UI: вкладка Gulag, 138 работ, фильтр, synthetic editor.
+- `center_point` и короткий suffix; `meet_enabled` не включались.
+- 73 теста.

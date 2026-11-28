@@ -61,10 +61,12 @@
 - [ROADMAP.md](xr_logic/ROADMAP.md) — статусы пунктов и второй срез.
 - Скриншоты: `xr_logic_lab.jpg`, `xr_logic_lab_manual.jpg`.
 - XR Logic Lab: 80/80 карточек, spawn custom data (1658 объектов), 1679 AI-путей,
-  67 тестов, 90 диагностик корпуса.
+  73 теста, 90 диагностик корпуса.
 
 - [SPAWN_AND_PATHS.md](xr_logic/SPAWN_AND_PATHS.md) — spawn custom data и AI-пути.
 - [OLR_TRADE_AND_FOLLOWERS.md](xr_logic/OLR_TRADE_AND_FOLLOWERS.md) — OLR-торговля, follower_agree и olr_hideout.
 
 - `xr_logic_lab_check.jpg` — вкладка «Ошибки» с постоянным списком.
 - `xr_logic_lab_spawn_cfg.jpg` — spawn + cfg preview.
+- [GULAG_LTX.md](xr_logic/GULAG_LTX.md) — полный ресёрч `gulag_*.ltx` перед реализацией.
+- `xr_logic_lab_gulag.jpg` — вкладка Gulag и разбор работы.

@@ -159,7 +159,7 @@ def check_function(infop: Infop, conditions: set[str], effects: set[str], diag: 
         ))
 
 
-def validate_model(ltx: LtxFile, registry: Registry, conditions: set[str], effects: set[str], *, file_label: str | None = None, known_paths: set[str] | None = None, resources: ResourceIndex | None = None) -> list[Diagnostic]:
+def validate_model(ltx: LtxFile, registry: Registry, conditions: set[str], effects: set[str], *, file_label: str | None = None, known_paths: set[str] | None = None, resources: ResourceIndex | None = None, gulag_paths: bool = False, check_reachability: bool = True) -> list[Diagnostic]:
     diag: list[Diagnostic] = []
     file = file_label or str(ltx.path)
     section_map = ltx.section_map
@@ -364,7 +364,7 @@ def validate_model(ltx: LtxFile, registry: Registry, conditions: set[str], effec
             for entry in section.entries:
                 if not is_path_field(entry.key) or not entry.value.strip():
                     continue
-                if not path_exists(entry.value.strip(), known_paths):
+                if not path_exists(entry.value.strip(), known_paths, min_suffix=3 if gulag_paths else 5):
                     diag.append(Diagnostic(
                         rule="XL059", severity="P1", file=file, line=entry.line,
                         section=section.name, field=entry.key,
@@ -504,7 +504,7 @@ def validate_model(ltx: LtxFile, registry: Registry, conditions: set[str], effec
 
     # Reachability is intentionally P2: Lua can switch sections directly,
     # and cfg/dynamic LTX are not resolved here.
-    if logic is not None and logic.value("active") and logic.value("active").strip().lower() != "nil":
+    if check_reachability and logic is not None and logic.value("active") and logic.value("active").strip().lower() != "nil":
         graph = build_graph(ltx, registry)
         for name in graph.unreachable:
             node = graph.nodes.get(name.lower())
@@ -540,7 +540,7 @@ def validate_model(ltx: LtxFile, registry: Registry, conditions: set[str], effec
     return diag
 
 
-def validate_file(gamedata: Path, path: Path, registry: Registry | None = None, conditions: set[str] | None = None, effects: set[str] | None = None, *, known_paths: set[str] | None = None, resources: ResourceIndex | None = None) -> list[Diagnostic]:
+def validate_file(gamedata: Path, path: Path, registry: Registry | None = None, conditions: set[str] | None = None, effects: set[str] | None = None, *, known_paths: set[str] | None = None, resources: ResourceIndex | None = None, gulag_paths: bool = False, check_reachability: bool = True) -> list[Diagnostic]:
     from .registry import load_condlist_functions
 
     registry = registry or load_registry(gamedata)
@@ -558,10 +558,10 @@ def validate_file(gamedata: Path, path: Path, registry: Registry | None = None, 
         )]
     if resolved is not ltx:
         label = f"{label} -> {cfg_path}"
-    return validate_model(resolved, registry, conditions, effects, file_label=label, known_paths=known_paths, resources=resources)
+    return validate_model(resolved, registry, conditions, effects, file_label=label, known_paths=known_paths, resources=resources, gulag_paths=gulag_paths, check_reachability=check_reachability)
 
 
-def validate_text(gamedata: Path, text: str, *, filename: str = "<memory>", registry: Registry | None = None, known_paths: set[str] | None = None, resources: ResourceIndex | None = None) -> list[Diagnostic]:
+def validate_text(gamedata: Path, text: str, *, filename: str = "<memory>", registry: Registry | None = None, known_paths: set[str] | None = None, resources: ResourceIndex | None = None, gulag_paths: bool = False, check_reachability: bool = True) -> list[Diagnostic]:
     from .registry import load_condlist_functions
 
     registry = registry or load_registry(gamedata)
@@ -581,4 +581,4 @@ def validate_text(gamedata: Path, text: str, *, filename: str = "<memory>", regi
             label = f"{filename} -> {cfg_path.relative_to(gamedata).as_posix()}"
         except ValueError:
             label = f"{filename} -> {cfg_path}"
-    return validate_model(resolved, registry, conditions, effects, file_label=label, known_paths=known_paths, resources=resources)
+    return validate_model(resolved, registry, conditions, effects, file_label=label, known_paths=known_paths, resources=resources, gulag_paths=gulag_paths, check_reachability=check_reachability)

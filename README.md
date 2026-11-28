@@ -55,7 +55,7 @@ run_xr_logic_lab.cmd Q:\OLRDev\OLR\gamedata
 check_xr_logic_lab.cmd Q:\OLRDev\OLR\gamedata
 ```
 
-- 80 схем, 1192 LTX, 67 тестов, 90 диагностик корпуса (67 P1, 23 P2).
+- 80 схем, 1192 LTX, 73 теста, 90 диагностик корпуса (67 P1, 23 P2).
 - Web UI: дерево `config/scripts`, каталог схем, spawn custom data, проверка схем,
   визуальный редактор состояний, SVG-граф и трассировка.
 - Gamedata читается автоматически; запись — только по явной кнопке «Сохранить».

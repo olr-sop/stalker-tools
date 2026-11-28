@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .core.corpus import find_examples
 from .core.graph import build_graph
+from .core.gulag import job_summary, load_gulag_corpus, validate_gulag_corpus, validate_gulag_job
 from .core.ltx import decode_bytes, parse_file
 from .core.lua_check import check_file, check_lua, format_result
 from .core.paths import load_paths, load_spawn_paths
@@ -117,6 +118,78 @@ def cmd_summary(args: argparse.Namespace) -> int:
     print("top files:")
     for path, count in sorted(by_file.items(), key=lambda kv: (-kv[1], kv[0]))[:20]:
         print(f"  {count:3} {path}")
+    return 1 if any(d.severity in ("P0", "P1") for d in diags) else 0
+
+
+def cmd_gulag(args: argparse.Namespace) -> int:
+    gamedata = _require_gamedata(args)
+    corpus = load_gulag_corpus(gamedata)
+    if not corpus.jobs:
+        print("no static gulag_*.ltx jobs found", file=sys.stderr)
+        return 1
+    if args.list:
+        for item in job_summary(corpus)[: args.limit]:
+            flag = "template" if item["template"] else ("test" if item["test"] else "job")
+            print(f"{item['source']}:{item['line']:<4} {item['root']:52} {item['scheme']:10} {flag}")
+        print(f"\njobs: {len(corpus.jobs)}, referenced: {sum(1 for j in corpus.jobs if j.referenced)}")
+        return 0
+    registry = load_registry(gamedata)
+    conditions = effects = None
+    if args.job:
+        job = corpus.job(args.job)
+        if job is None:
+            print(f"! gulag job not found: {args.job}", file=sys.stderr)
+            return 2
+        from .core.registry import load_condlist_functions
+        conditions, effects = load_condlist_functions(gamedata)
+        from .core.paths import load_spawn_paths
+        from .core.resources import build_resource_index
+        if args.paths_json:
+            from .core.paths import load_paths
+            known_paths = load_paths(Path(args.paths_json))
+        else:
+            known_paths = None if args.no_paths else (load_spawn_paths(gamedata) or None)
+        resources = None if args.no_resources else build_resource_index(gamedata)
+        diags = validate_gulag_job(job, corpus, registry, conditions, effects,
+                                   known_paths=known_paths, resources=resources)
+        if args.json:
+            import json
+            print(json.dumps([d.__dict__ for d in diags], ensure_ascii=False, indent=2))
+            return 0
+        print(f"{job.source}:{job.line}  {job.root}  active={job.active}  scheme={job.scheme}")
+        for diag in diags:
+            print(diag.format())
+        print(f"\ndiagnostics: {len(diags)}")
+        return 1 if any(d.severity in ("P0", "P1") for d in diags) else 0
+    from .core.paths import load_spawn_paths
+    from .core.resources import build_resource_index
+    if args.paths_json:
+        from .core.paths import load_paths
+        known_paths = load_paths(Path(args.paths_json))
+    else:
+        known_paths = None if args.no_paths else (load_spawn_paths(gamedata) or None)
+    resources = None if args.no_resources else build_resource_index(gamedata)
+    corpus, diags = validate_gulag_corpus(
+        gamedata, include_templates=args.include_templates,
+        registry=registry, known_paths=known_paths, resources=resources,
+    )
+    if args.json:
+        import json
+        print(json.dumps([d.__dict__ for d in diags], ensure_ascii=False, indent=2))
+        return 0
+    counts: dict[str, int] = {}
+    by_rule: dict[str, int] = {}
+    for diag in diags:
+        counts[diag.severity] = counts.get(diag.severity, 0) + 1
+        by_rule[diag.rule] = by_rule.get(diag.rule, 0) + 1
+    print(f"gulag jobs: {len(corpus.jobs)}, diagnostics: {len(diags)}")
+    print("severity: " + ", ".join(f"{k}:{v}" for k, v in sorted(counts.items())))
+    for rule, count in sorted(by_rule.items()):
+        print(f"  {rule}: {count}")
+    for diag in diags[: args.limit]:
+        print(diag.format())
+    if len(diags) > args.limit:
+        print(f"... {len(diags) - args.limit} more")
     return 1 if any(d.severity in ("P0", "P1") for d in diags) else 0
 
 
@@ -302,7 +375,7 @@ def cmd_simulate(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="xr_logic_lab", description="Read-only XR Logic static analysis")
+    parser = argparse.ArgumentParser(prog="xr_logic_lab", description="XR Logic static analysis and editor")
     parser.add_argument("--gamedata", help="path to OLR gamedata; omit to choose it in the web UI")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -332,6 +405,17 @@ def build_parser() -> argparse.ArgumentParser:
     spawn.add_argument("--limit", type=int, default=40, help="maximum findings/objects to print")
     spawn.add_argument("--json", action="store_true")
     spawn.set_defaults(func=cmd_spawn)
+
+    gulag = sub.add_parser("gulag", help="list/validate static gulag_*.ltx jobs")
+    gulag.add_argument("--list", action="store_true", help="list jobs and sources")
+    gulag.add_argument("--job", help="validate one job root, e.g. logic@esc_blockpost_patrol1")
+    gulag.add_argument("--include-templates", action="store_true", help="also validate unreferenced/test templates")
+    gulag.add_argument("--paths-json", help="optional JSON list of known patrol path names")
+    gulag.add_argument("--no-paths", action="store_true", help="disable all.spawn path checks")
+    gulag.add_argument("--no-resources", action="store_true", help="disable resource checks")
+    gulag.add_argument("--limit", type=int, default=40)
+    gulag.add_argument("--json", action="store_true")
+    gulag.set_defaults(func=cmd_gulag)
 
     simulate = sub.add_parser("simulate", help="simulate section transitions")
     simulate.add_argument("--file", required=True, help=".ltx file")

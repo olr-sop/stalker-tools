@@ -30,6 +30,7 @@
         <button class="side-tab active" data-view="tree">Файлы</button>
         <button class="side-tab" data-view="catalog">Схемы</button>
         <button class="side-tab" data-view="spawn">Spawn</button>
+        <button class="side-tab" data-view="gulag">Gulag</button>
         <button class="side-tab" data-view="check">Ошибки</button>
       </div>
 
@@ -47,6 +48,12 @@
         <div class="side-hint">all.spawn custom data</div>
         <input id="spawn-filter" class="filter" placeholder="Фильтр: имя или секция…" autocomplete="off">
         <div id="spawn-list" class="scheme-list"></div>
+      </div>
+
+      <div id="gulag-view" class="side-view">
+        <div class="side-hint">gulag_*.ltx · статические работы</div>
+        <input id="gulag-filter" class="filter" placeholder="Фильтр: логика, файл, схема…" autocomplete="off">
+        <div id="gulag-list" class="scheme-list"></div>
       </div>
 
       <div id="check-view" class="side-view">

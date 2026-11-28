@@ -12,4 +12,7 @@ if errorlevel 1 exit /b 1
 python -m unittest discover -s xr_logic_lab\tests -v
 if errorlevel 1 exit /b 1
 python -m xr_logic_lab --gamedata "%GD%" summary
+echo.
+echo === GULAG ===
+python -m xr_logic_lab --gamedata "%GD%" gulag --limit 10
 endlocal

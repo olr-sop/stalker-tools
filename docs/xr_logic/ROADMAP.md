@@ -231,3 +231,24 @@
 - **Внешний аудит** — удалён из UI по запросу; CLI-команда тоже удалена.
 - **OLR-карточки** `follower_agree`, `trade_agree`, `ai_tradings`, `trader`, `olr_hideout` переписаны по исходникам.
 - Осталось: drag-соединения в редакторе, полный `gulag_tasks`, ручная проверка 22 XL059/23 spawn P0.
+
+
+---
+
+## Обновление 3 — 2026-11-29 — GULAG LTX research
+
+- **Ресёрч проведён:** [GULAG_LTX.md](GULAG_LTX.md).
+- **Реализация не начата** — по требованию сначала зафиксирован разбор.
+- Следующий этап: `core/gulag.py` + synthetic `[logic]` + CLI/UI.
+- Учтены static/dynamic LTX, 138 работ, helper-секции, prefix путей,
+  test/template-работы и 7 текущих P2.
+
+
+---
+
+## Обновление 4 — 2026-11-29 — GULAG первый срез
+
+- `core/gulag.py`, `gulag` CLI и вкладка **Gulag** добавлены.
+- 117 referenced jobs, 8 P2, 0 P0/P1; 73 теста.
+- Осталось: dynamic LTX (`general_*`, `agr_u_bandits`), полный helper-target
+  ruleset XL063–XL066, golden для gulag, интеграция source-line в UI-диагностику.

@@ -25,6 +25,8 @@ python -m xr_logic_lab --gamedata Q:\OLRDev\OLR\gamedata registry
 python -m xr_logic_lab --gamedata Q:\OLRDev\OLR\gamedata validate --file Q:\OLRDev\OLR\gamedata\config\scripts\levels\military\mil_toad.ltx
 python -m xr_logic_lab --gamedata Q:\OLRDev\OLR\gamedata validate
 python -m xr_logic_lab --gamedata Q:\OLRDev\OLR\gamedata summary
+python -m xr_logic_lab --gamedata Q:\OLRDev\OLR\gamedata gulag --list
+python -m xr_logic_lab --gamedata Q:\OLRDev\OLR\gamedata gulag --job logic@esc_blockpost_patrol1
 python -m xr_logic_lab --gamedata Q:\OLRDev\OLR\gamedata simulate --file <ltx> --infos foo,bar --dist 10 --steps 5 --dt 1000
 python -m xr_logic_lab --gamedata Q:\OLRDev\OLR\gamedata graph --file <ltx>
 python -m xr_logic_lab --gamedata Q:\OLRDev\OLR\gamedata examples walker --limit 5
@@ -67,7 +69,7 @@ python -m unittest discover -s xr_logic_lab\tests -v
 
 Актуальное состояние (раздел «Статус» выше устарел: веб-UI, симулятор и граф уже есть).
 
-- 80/80 схем с карточками; 67 тестов.
+- 80/80 схем с карточками; 73 теста.
 - `summary` автоматически использует 1679 AI-путей из `all.spawn` и индексы звуков/анимаций/диалогов.
 - 90 диагностик корпуса: 67 P1, 23 P2, 0 P0.
 - `spawn` — проверка custom data из `all.spawn` (1658 объектов, 1067 уникальных блоков).
@@ -86,5 +88,16 @@ python -m unittest discover -s xr_logic_lab\tests -v
 - `POST /api/load` / `POST /api/save` — загрузка и сохранение `.ltx` по явной команде.
 - `GET /api/symbol` — исходник функции `xr_conditions`/`xr_effects` или инфопорции.
 - UI: вкладка **Ошибки**, кнопки Новый/Загрузить/Сохранить/Проверить, свободный граф, cfg-preview.
-- 204 поля с описаниями, 67 тестов.
+- 204 поля с описаниями, 73 теста.
 - Аудит в UI удалён.
+
+
+---
+
+## Обновление 16 — 2026-11-29 — GULAG
+
+- `gulag` CLI: `--list`, `--job`, `--include-templates`, `--json`.
+- static `gulag_*.ltx`: 138 работ, 117 referenced, 21 template; synthetic `[logic]` per job.
+- UI: вкладка **Gulag** с фильтром и graph/trace.
+- 8 P2 на gulag (0 P0/P1); 73 теста.
+- Dynamic LTX (`general_*`, `agr_u_bandits`) пока не генерируется.

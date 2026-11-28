@@ -20,6 +20,7 @@ from .core.corpus import find_examples, scheme_of
 from .core.descriptions import FIELD_TYPE_HINTS, field_hint, get_scheme_info
 from .core.editor_model import EditError, add_section, add_transition, delete_section, diff, rename_section, set_field
 from .core.graph import build_graph
+from .core.gulag import job_summary, load_gulag_corpus
 from .core.ltx import decode_bytes, parse_text
 from .core.lua_check import check_lua
 from .core.messages_ru import localize_diagnostic
@@ -162,6 +163,7 @@ def _configure_server(httpd, gamedata: str | Path) -> dict:
     print("indexing functions/infoportions…")
     httpd.symbols = build_symbol_index(root)
     httpd.spawn_objects = None
+    httpd.gulag_corpus = None
     httpd.corpus_cache = None
     return {
         "gamedata": str(root),
@@ -349,6 +351,43 @@ class Handler(BaseHTTPRequestHandler):
             }
             self.server.corpus_cache = payload
             self._json(200, payload)
+            return
+        if path == "/api/gulag":
+            corpus = self.server.gulag_corpus
+            if corpus is None:
+                corpus = load_gulag_corpus(self.server.gamedata)
+                self.server.gulag_corpus = corpus
+            query = parse_qs(urlparse(self.path).query)
+            needle = (query.get("q") or [""])[0].strip().lower()
+            jobs = job_summary(corpus)
+            if needle:
+                jobs = [j for j in jobs if needle in j["root"].lower() or needle in j["source"].lower() or needle in j["scheme"].lower()]
+            self._json(200, {"count": len(jobs), "jobs": jobs})
+            return
+        if path == "/api/gulag/job":
+            query = parse_qs(urlparse(self.path).query)
+            name = (query.get("name") or [""])[0]
+            corpus = self.server.gulag_corpus
+            if corpus is None:
+                corpus = load_gulag_corpus(self.server.gamedata)
+                self.server.gulag_corpus = corpus
+            job = corpus.job(name)
+            if job is None:
+                self._error(HTTPStatus.NOT_FOUND, "gulag job not found")
+                return
+            from .core.gulag import job_text
+            self._json(200, {
+                "path": job.label,
+                "root": job.root,
+                "source": job.source,
+                "line": job.line,
+                "active": job.active,
+                "scheme": job.scheme,
+                "referenced": job.referenced,
+                "test": job.test,
+                "template": job.template,
+                "text": job_text(corpus, job),
+            })
             return
         if path == "/api/spawn":
             objects = self.server.spawn_objects
@@ -579,6 +618,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._error(HTTPStatus.BAD_REQUEST, f"cannot write file: {exc}")
                 return
             self.server.corpus_cache = None
+            self.server.gulag_corpus = None
             self._json(200, {
                 "path": str(target),
                 "relative": self._relative_to_scripts(target),
@@ -621,6 +661,8 @@ class Handler(BaseHTTPRequestHandler):
             diags = validate_text(
                 self.server.gamedata, text, filename=label, registry=self.server.registry,
                 known_paths=self.server.known_paths or None, resources=self.server.resources,
+                gulag_paths=bool(payload.get("gulag", False)),
+                check_reachability=not bool(payload.get("gulag", False)),
             )
             graph = build_graph(resolved, self.server.registry)
             state = SimState(
@@ -812,6 +854,7 @@ def serve(gamedata: Path | None, host: str = "127.0.0.1", port: int = 8765) -> N
     httpd.resources = None
     httpd.symbols = None
     httpd.spawn_objects = None
+    httpd.gulag_corpus = None
     httpd.corpus_cache = None
     if gamedata is not None:
         try:
