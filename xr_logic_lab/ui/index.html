@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>XR Logic Lab</title>
+  <link rel="stylesheet" href="/ui/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">XR</span>
+      <div>
+        <h1>XR Logic Lab</h1>
+        <p>config/scripts → проверка → трассировка → граф</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <span id="status" class="status">загрузка…</span>
+      <button id="btn-corpus" title="Проверить все LTX выбранной gamedata">Проверка схем</button>
+      <button id="btn-editor" title="Визуальный редактор состояний">Редактор</button>
+      <button id="btn-gamedata" title="Сменить папку gamedata">Gamedata</button>
+      <button id="btn-xl" title="Расшифровка XL-кодов">XL-коды</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="sidebar">
+      <div class="side-tabs">
+        <button class="side-tab active" data-view="tree">Файлы</button>
+        <button class="side-tab" data-view="catalog">Схемы</button>
+        <button class="side-tab" data-view="spawn">Spawn</button>
+        <button class="side-tab" data-view="check">Ошибки</button>
+      </div>
+
+      <div id="tree-view" class="side-view active">
+        <div class="side-hint">config/scripts</div>
+        <div id="file-tree" class="file-tree"></div>
+      </div>
+
+      <div id="catalog-view" class="side-view">
+        <input id="scheme-filter" class="filter" placeholder="Фильтр: walker, ph_door…" autocomplete="off">
+        <div id="scheme-list" class="scheme-list"></div>
+      </div>
+
+      <div id="spawn-view" class="side-view">
+        <div class="side-hint">all.spawn custom data</div>
+        <input id="spawn-filter" class="filter" placeholder="Фильтр: имя или секция…" autocomplete="off">
+        <div id="spawn-list" class="scheme-list"></div>
+      </div>
+
+      <div id="check-view" class="side-view">
+        <div class="side-hint" id="check-summary">Проверка ещё не запускалась.</div>
+        <div class="check-actions">
+          <button id="btn-check-refresh" class="ghost">Обновить</button>
+          <input id="check-filter" class="filter" placeholder="Фильтр: P1, XL009, файл…" autocomplete="off">
+        </div>
+        <div id="check-list" class="check-list"></div>
+      </div>
+    </aside>
+
+    <section class="editor-pane">
+      <div id="scheme-summary" class="scheme-summary">
+        <div class="muted">Выберите LTX-файл слева или схему в каталоге.</div>
+      </div>
+      <div class="pane-head">
+        <span id="current-file" class="current-file">LTX</span>
+        <div class="pane-actions">
+          <button id="btn-check" class="primary" title="Проверить текущий текст (Ctrl+Enter)">Проверить</button>
+          <button id="btn-new" class="ghost" title="Создать новый LTX">Новый</button>
+          <button id="btn-open" class="ghost" title="Загрузить .ltx с диска">Загрузить</button>
+          <button id="btn-save" class="ghost" title="Сохранить .ltx">Сохранить</button>
+          <button id="btn-example" class="ghost">Пример</button>
+          <button id="btn-clear" class="ghost">Очистить</button>
+        </div>
+      </div>
+      <div class="editor-wrap">
+        <div id="line-numbers" class="line-numbers" aria-hidden="true"></div>
+        <div id="section-highlight" class="section-highlight hidden"></div>
+        <pre id="editor-highlight" class="editor-highlight" aria-hidden="true"><code></code></pre>
+        <textarea id="editor" spellcheck="false" wrap="off"></textarea>
+        <div id="symbol-underline" class="symbol-underline hidden"></div>
+        <div id="symbol-tooltip" class="symbol-tooltip hidden"></div>
+      </div>
+      <details id="cfg-block" class="cfg-block hidden" open>
+        <summary id="cfg-summary">cfg</summary>
+        <button id="btn-open-cfg" class="ghost cfg-open">Открыть cfg</button>
+        <pre id="cfg-view" class="cfg-view"></pre>
+      </details>
+      <input id="file-input" type="file" accept=".ltx,text/plain" class="hidden">
+    </section>
+
+    <section class="dash-pane">
+      <div class="dash-grid">
+        <div class="dash-card diag-card">
+          <div class="card-head">Ошибки <span id="diag-count" class="badge">0</span></div>
+          <div id="diagnostics" class="scroll empty">Выберите файл.</div>
+        </div>
+        <div class="dash-card trace-card">
+          <div class="card-head">Трассировка <button id="btn-trace-help" class="ghost help-btn" title="Что такое трассировка">?</button></div>
+          <div class="sim-controls">
+            <label>infos <input id="sim-infos" placeholder="foo, bar" autocomplete="off"></label>
+            <label>dist <input id="sim-dist" type="number" value="10" step="1"></label>
+            <label>steps <input id="sim-steps" type="number" value="10" step="1"></label>
+            <label>dt <input id="sim-dt" type="number" value="1000" step="100"></label>
+            <label class="check"><input id="sim-see" type="checkbox" checked> видит</label>
+            <label class="check"><input id="sim-inside" type="checkbox"> внутри</label>
+            <label>seed <input id="sim-seed" type="number" value="1" step="1"></label>
+          </div>
+          <div id="trace" class="scroll empty">Выберите файл.</div>
+        </div>
+        <div class="dash-card graph-card">
+          <div class="card-head">Граф состояний <button id="btn-graph-detail" class="ghost help-btn" title="Развернуть/свернуть детали узла">развернуть</button></div>
+          <div id="graph" class="scroll empty">Выберите файл.</div>
+          <div id="graph-detail" class="graph-detail muted">Кликните по узлу графа.</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="manual-pane" class="manual-pane">
+      <div class="manual-scroll"><div id="manual-content" class="manual-content"></div></div>
+    </section>
+  </main>
+
+  <div id="setup" class="setup hidden">
+    <div class="setup-box">
+      <div class="brand">
+        <span class="logo">XR</span>
+        <div>
+          <h1>Выбор gamedata</h1>
+          <p>Укажите папку gamedata игры или мода. Пути к config/scripts, all.spawn и звукам будут считаться от неё.</p>
+        </div>
+      </div>
+      <div class="form-row">
+        <input id="setup-path" placeholder="C:\...\gamedata" autocomplete="off">
+        <button id="setup-connect" class="primary">Подключить</button>
+      </div>
+      <div id="setup-status" class="muted-line">Подключение ещё не выполнено.</div>
+    </div>
+  </div>
+
+  <div id="modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <div class="modal-head">
+        <span id="modal-title">—</span>
+        <button id="modal-close" class="ghost">×</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <script src="/ui/app.js"></script>
+</body>
+</html>

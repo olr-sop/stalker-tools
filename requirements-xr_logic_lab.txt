@@ -1,0 +1,9 @@
+# XR Logic Lab dependencies
+# Python 3.10+; core validator works on stdlib + Markdown/Pygments for manual.
+luaparser>=4.0
+Markdown>=3.5
+Pygments>=2.17
+
+# Optional: live Lua 5.1 sandbox for "run snippet" mode.
+# Not required for static validation / UI.
+# lupa>=2.0

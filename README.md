@@ -44,3 +44,21 @@ run_graph_viewer.cmd
 - [docs/death_manager_lab.md](docs/death_manager_lab.md), [docs/trade_editor.md](docs/trade_editor.md), [docs/graph_viewer.md](docs/graph_viewer.md) — туториалы
 - [docs/architecture.md](docs/architecture.md) — структура и модули
 - [docs/troubleshooting.md](docs/troubleshooting.md) — типовые ошибки
+- [docs/xr_logic/README.md](docs/xr_logic/README.md) — энциклопедия XR Logic, проверка схем и план интерактивного стенда
+- [xr_logic_lab/README.md](xr_logic_lab/README.md) — CLI и web-UI для проверки и симуляции схем
+
+
+## Обновление — 2026-11-28 — XR Logic Lab
+
+```bat
+run_xr_logic_lab.cmd Q:\OLRDev\OLR\gamedata
+check_xr_logic_lab.cmd Q:\OLRDev\OLR\gamedata
+```
+
+- 80 схем, 1192 LTX, 67 тестов, 90 диагностик корпуса (67 P1, 23 P2).
+- Web UI: дерево `config/scripts`, каталог схем, spawn custom data, проверка схем,
+  визуальный редактор состояний, SVG-граф и трассировка.
+- Gamedata читается автоматически; запись — только по явной кнопке «Сохранить».
+- Запуск без пути: `run_xr_logic_lab.cmd` → выбрать gamedata в окне программы.
+- Новые возможности: проверка схем во вкладке «Ошибки», сохранение/загрузка LTX,
+  подсказки по функциям/инфопорциям, свободный граф, 204 описания полей.
