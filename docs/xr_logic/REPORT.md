@@ -348,3 +348,12 @@ check_xr_logic_lab.cmd Q:\OLRDev\OLR\gamedata
 ### 16.1. GULAG
 
 ![GULAG job](../assets/screenshots/xr_logic_lab_gulag.jpg)
+
+
+---
+
+## 17. Обновление 17 — 2026-11-29 — GULAG UX
+
+- Gulag jobs grouped by source file, nested inside expandable file groups.
+- Original `[logic@job]` header preserved in the editor; analysis uses a hidden `[logic]` alias.
+- Section references are clickable only inside LTX values, not on section headers themselves.

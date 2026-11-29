@@ -206,9 +206,8 @@ def job_section_names(corpus: GulagCorpus, job: GulagJob) -> set[str]:
 def job_text(corpus: GulagCorpus, job: GulagJob) -> str:
     """Return the job as LTX text while preserving source line numbers.
 
-    The job root is renamed to ``[logic]``; sections that do not belong to the
-    job are commented out line-by-line so diagnostics keep their original
-    source line numbers.
+    The job root keeps its original name; unrelated sections are commented out
+    line-by-line so diagnostics keep their original source line numbers.
     """
     try:
         text, _encoding = decode_bytes(job.source_path.read_bytes())
@@ -225,7 +224,7 @@ def job_text(corpus: GulagCorpus, job: GulagJob) -> str:
             name = header.group(2).strip()
             current_keep = name.lower() == job.root.lower() or name.lower() in wanted
             if name.lower() == job.root.lower():
-                result.append(f"{header.group(1)}[logic]{header.group(3)}")
+                result.append(line)
             elif current_keep:
                 result.append(line)
             else:

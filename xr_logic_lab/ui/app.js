@@ -37,6 +37,7 @@ const state = {
   spawnCfg: null,
   gulag: [],
   gulagMode: false,
+  gulagRoot: null,
   pendingEdit: null,
   editorSource: null,
   meta: null,
@@ -393,6 +394,7 @@ function tokenAt(text, index) {
 
 function sectionTokenAt(text, index) {
   const line = lineAt(text, index);
+  if (/^\s*\[[^\]]+\]/.test(line.text)) return null;
   for (const match of line.text.matchAll(/[A-Za-z_][\w@.\-]*/g)) {
     const start = line.start + match.index;
     const end = start + match[0].length;
@@ -919,6 +921,7 @@ async function openSpawn(name) {
     state.currentPath = data.path;
     state.fileEncoding = "cp1251";
     state.gulagMode = false;
+    state.gulagRoot = null;
     state.activeRange = null;
     state.activeNode = null;
     state.analysisTarget = null;
@@ -957,21 +960,37 @@ function renderGulagList() {
   const filter = $("gulag-filter").value.trim().toLowerCase();
   const list = $("gulag-list");
   list.textContent = "";
-  let shown = 0;
+  const groups = new Map();
   for (const item of state.gulag) {
     const haystack = `${item.root} ${item.source} ${item.scheme}`.toLowerCase();
     if (filter && !haystack.includes(filter)) continue;
-    if (shown >= 500) break;
-    const row = el("div", "scheme-item");
-    if (state.currentPath === `${item.source}#${item.root}`) row.classList.add("active");
-    const flags = item.template ? "template" : item.test ? "test" : item.scheme;
-    row.append(el("span", "", item.root), el("span", "type", flags));
-    row.title = `${item.source}:${item.line} · active=${item.active}`;
-    row.addEventListener("click", () => openGulagJob(item.root));
-    list.append(row);
-    shown += 1;
+    if (!groups.has(item.source)) groups.set(item.source, []);
+    groups.get(item.source).push(item);
   }
-  if (!shown) list.textContent = "Ничего не найдено.";
+  if (!groups.size) {
+    list.textContent = "Ничего не найдено.";
+    return;
+  }
+  for (const [source, jobs] of groups) {
+    const group = document.createElement("details");
+    group.className = "gulag-group";
+    group.open = Boolean(filter) || jobs.some((j) => state.currentPath === `${j.source}#${j.root}`);
+    const summary = document.createElement("summary");
+    summary.textContent = `${source} (${jobs.length})`;
+    group.append(summary);
+    const body = el("div", "gulag-jobs");
+    for (const item of jobs) {
+      const row = el("div", "scheme-item gulag-job");
+      if (state.currentPath === `${item.source}#${item.root}`) row.classList.add("active");
+      const flags = item.template ? "template" : item.test ? "test" : item.scheme;
+      row.append(el("span", "", item.root), el("span", "type", flags));
+      row.title = `${item.source}:${item.line} · active=${item.active}`;
+      row.addEventListener("click", () => openGulagJob(item.root));
+      body.append(row);
+    }
+    group.append(body);
+    list.append(group);
+  }
 }
 
 async function openGulagJob(root) {
@@ -985,6 +1004,7 @@ async function openGulagJob(root) {
     state.currentPath = data.path;
     state.fileEncoding = "cp1251";
     state.gulagMode = true;
+    state.gulagRoot = data.root;
     state.fileExternal = true;
     state.dirty = false;
     state.activeRange = null;
@@ -1253,6 +1273,7 @@ async function openPath(path, keepSide = false, line = 0) {
   state.selectedScheme = null;
   state.spawnCfg = null;
   state.gulagMode = false;
+  state.gulagRoot = null;
   state.activeRange = null;
   state.activeNode = null;
   state.analysisTarget = null;
@@ -1299,6 +1320,7 @@ function newFile() {
   state.currentPath = null;
   state.fileExternal = true;
   state.gulagMode = false;
+  state.gulagRoot = null;
   state.dirty = true;
   $("current-file").textContent = "Новый LTX (не сохранён)";
   $("editor").value = NEW_FILE_TEMPLATE;
@@ -1396,7 +1418,11 @@ async function saveFile() {
 async function analyze() {
   if (document.querySelector(".layout").classList.contains("catalog-mode")) activateSideTab("tree");
   clearSymbol();
-  const text = $("editor").value;
+  let text = $("editor").value;
+  if (state.gulagMode && state.gulagRoot) {
+    const escaped = state.gulagRoot.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    text = text.replace(new RegExp(`^(\\s*)\\[${escaped}\\]`, "m"), "$1[logic]");
+  }
   setStatus("проверяю…");
   try {
     const data = await api("/api/analyze", {

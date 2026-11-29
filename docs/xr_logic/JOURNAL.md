@@ -912,3 +912,13 @@ Deep cards, golden-тесты, AI-пути, spawn, визуальный реда
 - UI: вкладка Gulag, 138 работ, фильтр, synthetic editor.
 - `center_point` и короткий suffix; `meet_enabled` не включались.
 - 73 теста.
+
+
+---
+
+## Шаг 29 — 2026-11-29 — GULAG UX fixes
+
+- `renderGulagList` grouped by source file with `<details>`.
+- `job_text` keeps `[logic@...]` header; `analyze` transforms only the request text.
+- `sectionTokenAt` ignores section header lines.
+- Gulag screenshot updated; 73 tests.

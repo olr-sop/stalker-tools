@@ -551,6 +551,22 @@ h1 { font-size: 15px; margin: 0; }
   .diag-card, .trace-card, .graph-card { grid-column: 1; grid-row: auto; }
 }
 
+/* Gulag file groups */
+.gulag-group { border-bottom: 1px solid #17212b; }
+.gulag-group > summary {
+  padding: 5px 7px;
+  color: var(--accent);
+  cursor: pointer;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  list-style: none;
+}
+.gulag-group > summary::-webkit-details-marker { display: none; }
+.gulag-group > summary::before { content: "▸ "; color: var(--muted); }
+.gulag-group[open] > summary::before { content: "▾ "; }
+.gulag-jobs { padding-left: 8px; }
+.gulag-job { grid-template-columns: 1fr auto; }
+
 /* Corpus check tab */
 .check-actions { display: flex; gap: 6px; padding: 0 8px 6px; align-items: center; }
 .check-actions .filter { flex: 1; }
