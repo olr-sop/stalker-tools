@@ -68,6 +68,13 @@ class DescriptionTests(unittest.TestCase):
         ]
         self.assertEqual(missing, [])
 
+    def test_details_are_substantial(self):
+        short = [
+            name for name in self.registry.order
+            if len(get_scheme_info(name, self.registry.schemes[name]).details) < 600
+        ]
+        self.assertEqual(short, [])
+
     def test_commented_fields_are_ignored(self):
         text = (
             '-- utils.cfg_get_string(ini, section, "commented", npc, true)\n'

@@ -976,7 +976,7 @@ Deep cards, golden-тесты, AI-пути, spawn, визуальный реда
   `sr_sound`, `mob_camp`, `mob_home`, `mob_jump` получили новые поля.
 - `scheme_guides.py`: подробные блоки для walker/camper/remark, mob_*,
   sr_sound/sr_timer/sr_teleport, ph_door/ph_gate.
-- 81 тестов.
+- 82 теста.
 
 
 ---
@@ -989,7 +989,7 @@ Deep cards, golden-тесты, AI-пути, spawn, визуальный реда
   deadzone), `ph_*`, `heli_move`, `mob_*`, stalker-движение и OLR-сервис.
 - Исправлены `sr_subtitle.showtime` (секунды), `sr_zone_dead` (не убивает,
   а отключает карту/ПДА и сажает батареи), `sr_particle.mode`.
-- 81 тест.
+- 82 теста.
 
 
 ---
@@ -1000,4 +1000,17 @@ Deep cards, golden-тесты, AI-пути, spawn, визуальный реда
   `/assets/...`, а сервер отдавал только `/ui/` и API.
 - Добавлен `ASSETS_DIR` и маршруты `/assets/` + `/docs/assets/`.
 - Content-Type берётся через `mimetypes`; проверено `image/jpeg`, 170830 байт.
-- 81 тест.
+- 82 теста.
+
+
+---
+
+## Шаг 36 — 2026-11-29 — tutorial-style карточки
+
+- Все 80 `details` переписаны/расширены по образцу внешних туториалов:
+  назначение, механика, поля, пример, ошибки.
+- Добавлены модули `scheme_tutorials_sr/ph/stalker/olr/mob/misc`.
+- Сервер показывает **Подробно** сразу после шапки; при наличии `details`
+  короткий список «Как работает» не дублируется.
+- Тест `test_details_are_substantial` требует минимум 600 символов.
+- 82 теста.

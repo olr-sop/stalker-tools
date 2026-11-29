@@ -413,7 +413,7 @@ check_xr_logic_lab.cmd Q:\OLRDev\OLR\gamedata
 - Сканер реестра теперь видит прямые `ini:r_string`/`ini:line_exist`.
 - Подробные блоки в карточках `walker`, `camper`, `remark`, `mob_*`,
   `sr_sound`, `sr_timer`, `sr_teleport`, `ph_door`, `ph_gate`.
-- 81 тестов; 90 диагностик корпуса, GULAG 8 P2.
+- 82 теста; 90 диагностик корпуса, GULAG 8 P2.
 
 
 ---
@@ -425,7 +425,7 @@ check_xr_logic_lab.cmd Q:\OLRDev\OLR\gamedata
   `fx_sound`, `heli_move` и всех `sr_*`.
 - Исправлены неточности: `sr_subtitle` (секунды), `sr_zone_dead`
   (миникарта/ПДА/батареи), `sr_particle` (mode 1/2), `sr_sleep` (отключён).
-- 81 тест; 90 диагностик корпуса, GULAG 8 P2.
+- 82 теста; 90 диагностик корпуса, GULAG 8 P2.
 
 
 ---
@@ -435,4 +435,17 @@ check_xr_logic_lab.cmd Q:\OLRDev\OLR\gamedata
 - Исправлен 404 для `/assets/screenshots/xr_logic_lab_danger.jpg`.
 - Сервер отдаёт `docs/assets` по `/assets/` и `/docs/assets/`.
 - Проверено: HTTP 200, `Content-Type: image/jpeg`, 170830 байт.
-- 81 тест.
+- 82 теста.
+
+
+---
+
+## 24. Обновление 24 — 2026-11-29 — подробные карточки
+
+- Все 80 схем получили tutorial-style описание: назначение, механика,
+  поля/формат, пример и типичные ошибки.
+- Средний размер блока `details` — около 900 символов; у сложных схем —
+  несколько тысяч.
+- Блок **Подробно** перенесён сразу под шапку карточки; короткие списки
+  «Как работает» больше не дублируют его.
+- 82 теста; 90 диагностик корпуса, GULAG 8 P2.

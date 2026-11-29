@@ -13,6 +13,12 @@ from .generic_schemes import GENERIC_CARDS
 from .registry import SchemeSpec
 from .scheme_guides import SCHEME_GUIDES
 from .scheme_guides_extra import EXTRA_GUIDES
+from .scheme_tutorials_ph import PH_TUTORIALS
+from .scheme_tutorials_sr import SR_TUTORIALS
+from .scheme_tutorials_stalker import STALKER_TUTORIALS
+from .scheme_tutorials_olr import OLR_TUTORIALS
+from .scheme_tutorials_mob import MOB_TUTORIALS
+from .scheme_tutorials_misc import MISC_TUTORIALS
 
 
 @dataclass
@@ -1094,6 +1100,18 @@ for _name, _extra in SCHEME_GUIDES.items():
     CURATED.setdefault(_name, {}).update(_extra)
 for _name, _extra in EXTRA_GUIDES.items():
     CURATED.setdefault(_name, {}).update(_extra)
+for _name, _text in SR_TUTORIALS.items():
+    CURATED.setdefault(_name, {})["details"] = _text
+for _name, _text in PH_TUTORIALS.items():
+    CURATED.setdefault(_name, {})["details"] = _text
+for _name, _text in STALKER_TUTORIALS.items():
+    CURATED.setdefault(_name, {})["details"] = _text
+for _name, _text in OLR_TUTORIALS.items():
+    CURATED.setdefault(_name, {})["details"] = _text
+for _name, _text in MOB_TUTORIALS.items():
+    CURATED.setdefault(_name, {})["details"] = _text
+for _name, _text in MISC_TUTORIALS.items():
+    CURATED.setdefault(_name, {})["details"] = _text
 
 
 def scheme_origin(scheme: str, spec: SchemeSpec) -> tuple[str, str]:

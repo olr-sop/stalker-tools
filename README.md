@@ -36,7 +36,7 @@ run_xr_logic_lab.cmd D:\Games\OLR\gamedata
 check_xr_logic_lab.cmd D:\Games\OLR\gamedata
 ```
 
-- 80 схем, 1192 LTX, 81 тестов.
+- 80 схем, 1192 LTX, 82 теста.
 - 90 диагностик корпуса: 67 P1, 23 P2, 0 P0.
 - GULAG: 138 статических работ, 8 P2.
 - Вкладки: Файлы, Схемы, Spawn, Gulag, Ошибки.

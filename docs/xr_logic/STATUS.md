@@ -414,7 +414,7 @@ python -m xr_logic_lab --gamedata Q:\OLRDev\OLR\gamedata validate --no-paths
   `mob_home` — `aggressive_home`.
 - Карточки `walker`, `camper`, `remark`, `mob_*`, `sr_sound`, `sr_timer`,
   `sr_teleport`, `ph_door`, `ph_gate` дополнены.
-- 81 тестов; корпус и GULAG без изменений.
+- 82 теста; корпус и GULAG без изменений.
 
 
 ---
@@ -427,7 +427,7 @@ python -m xr_logic_lab --gamedata Q:\OLRDev\OLR\gamedata validate --no-paths
   OLR-схемы, `mob_*`, `ph_*`, `fx_sound`, `heli_move`, `sr_*`.
 - Исправлены `sr_subtitle` (секунды), `sr_zone_dead` (миникарта/ПДА/батареи),
   `sr_particle` (mode 1/2), `sr_sleep` (отключён).
-- 81 тест; корпус и GULAG без изменений.
+- 82 теста; корпус и GULAG без изменений.
 
 
 ---
@@ -437,4 +437,18 @@ python -m xr_logic_lab --gamedata Q:\OLRDev\OLR\gamedata validate --no-paths
 - Сервер теперь отдаёт `docs/assets` по `/assets/...` и `/docs/assets/...`.
 - Картинки в карточках/документации (`../assets/screenshots/...`) больше не дают 404.
 - `xr_logic_lab_danger.jpg` проверен: HTTP 200, `image/jpeg`.
-- 81 тест; корпус и GULAG без изменений.
+- 82 теста; корпус и GULAG без изменений.
+
+
+---
+
+## Обновление 24 — 2026-11-29 — подробные тексты всех карточек
+
+- 80/80 схем имеют tutorial-style разбор: зачем нужна, как работает,
+  поля/формат, пример, важные ограничения.
+- Минимальный размер `details` — около 600 символов, средний — около 900.
+- В UI блок **Подробно** поднят сразу под шапку; короткие списки скрыты,
+  если есть подробный текст.
+- Добавлены `scheme_tutorials_sr.py`, `_ph.py`, `_stalker.py`, `_olr.py`,
+  `_mob.py`, `_misc.py`.
+- 82 теста; корпус и GULAG без изменений.
