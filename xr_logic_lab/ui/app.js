@@ -394,7 +394,9 @@ function tokenAt(text, index) {
 
 function sectionTokenAt(text, index) {
   const line = lineAt(text, index);
-  if (/^\s*\[[^\]]+\]/.test(line.text)) return null;
+  if (/^\s*\[[^\]]+\]/.test(line.text) || /^\s*;/.test(line.text)) return null;
+  const eq = line.text.indexOf("=");
+  if (eq >= 0 && index < line.start + eq) return null;
   for (const match of line.text.matchAll(/[A-Za-z_][\w@.\-]*/g)) {
     const start = line.start + match.index;
     const end = start + match[0].length;
