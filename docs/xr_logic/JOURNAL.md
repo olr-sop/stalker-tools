@@ -990,3 +990,14 @@ Deep cards, golden-тесты, AI-пути, spawn, визуальный реда
 - Исправлены `sr_subtitle.showtime` (секунды), `sr_zone_dead` (не убивает,
   а отключает карту/ПДА и сажает батареи), `sr_particle.mode`.
 - 81 тест.
+
+
+---
+
+## Шаг 35 — 2026-11-29 — маршрут assets
+
+- Причина 404: `../assets/...` из отрендеренного Markdown резолвился в
+  `/assets/...`, а сервер отдавал только `/ui/` и API.
+- Добавлен `ASSETS_DIR` и маршруты `/assets/` + `/docs/assets/`.
+- Content-Type берётся через `mimetypes`; проверено `image/jpeg`, 170830 байт.
+- 81 тест.

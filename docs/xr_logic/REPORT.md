@@ -426,3 +426,13 @@ check_xr_logic_lab.cmd Q:\OLRDev\OLR\gamedata
 - Исправлены неточности: `sr_subtitle` (секунды), `sr_zone_dead`
   (миникарта/ПДА/батареи), `sr_particle` (mode 1/2), `sr_sleep` (отключён).
 - 81 тест; 90 диагностик корпуса, GULAG 8 P2.
+
+
+---
+
+## 23. Обновление 23 — 2026-11-29 — картинки документации
+
+- Исправлен 404 для `/assets/screenshots/xr_logic_lab_danger.jpg`.
+- Сервер отдаёт `docs/assets` по `/assets/` и `/docs/assets/`.
+- Проверено: HTTP 200, `Content-Type: image/jpeg`, 170830 байт.
+- 81 тест.

@@ -428,3 +428,13 @@ python -m xr_logic_lab --gamedata Q:\OLRDev\OLR\gamedata validate --no-paths
 - Исправлены `sr_subtitle` (секунды), `sr_zone_dead` (миникарта/ПДА/батареи),
   `sr_particle` (mode 1/2), `sr_sleep` (отключён).
 - 81 тест; корпус и GULAG без изменений.
+
+
+---
+
+## Обновление 23 — 2026-11-29 — картинки документации
+
+- Сервер теперь отдаёт `docs/assets` по `/assets/...` и `/docs/assets/...`.
+- Картинки в карточках/документации (`../assets/screenshots/...`) больше не дают 404.
+- `xr_logic_lab_danger.jpg` проверен: HTTP 200, `image/jpeg`.
+- 81 тест; корпус и GULAG без изменений.

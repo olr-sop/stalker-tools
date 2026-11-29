@@ -7,11 +7,12 @@ validates/simulates text sent by the browser.
 from __future__ import annotations
 
 import json
+import mimetypes
 import re
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 import markdown
 
@@ -36,6 +37,7 @@ from .core.validator import Diagnostic, validate_file, validate_model, validate_
 
 UI_DIR = Path(__file__).parent / "ui"
 DOCS_DIR = Path(__file__).resolve().parents[1] / "docs" / "xr_logic"
+ASSETS_DIR = DOCS_DIR.parent / "assets"
 
 
 def _render_markdown(text: str) -> str:
@@ -229,6 +231,15 @@ class Handler(BaseHTTPRequestHandler):
                 ".html": "text/html; charset=utf-8",
             }.get(target.suffix, "application/octet-stream")
             self._serve_file(target, ctype)
+            return
+        for prefix in ("/assets/", "/docs/assets/"):
+            if not path.startswith(prefix):
+                continue
+            target = (ASSETS_DIR / unquote(path[len(prefix):])).resolve()
+            if ASSETS_DIR.resolve() not in target.parents:
+                self._error(HTTPStatus.FORBIDDEN, "forbidden")
+                return
+            self._serve_file(target, mimetypes.guess_type(target.name)[0] or "application/octet-stream")
             return
         if path == "/api/health":
             configured = getattr(self.server, "gamedata", None) is not None
