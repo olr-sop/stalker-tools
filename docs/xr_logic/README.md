@@ -238,3 +238,23 @@
 - В UI: карточки generic-схем получили блок «Подробно», список схем —
   пункт «Вложенные схемы», тип `stype_mobile` показывается как «мутанты».
 - 77 тестов.
+
+
+---
+
+## Обновление 16 — 2026-11-29 — туториалы и сверка с OLR
+
+- Новый раздел [17_tutorial_crosscheck.md](17_tutorial_crosscheck.md):
+  списки неофициальных туториалов, правила их использования и сверка
+  утверждений с текущими OLR-скриптами.
+- Подтверждены флаги путей `a/p/s/sig/t/syn/sigtm`; `path_end` в OLR не
+  найден.
+- Зафиксированы отличия: defaults `danger` 150/150 в OLR, отсутствие
+  `danger_expiration_time`/общего `danger_inertion_time`, `sniper` — флаг
+  `camper`, `zoneguard`/`sr_silence`/`sr_robbery`/`ph_heavy` в реестре OLR
+  отсутствуют.
+- `sr_sound` и ещё несколько схем читают поля напрямую через
+  `ini:r_string`/`ini:line_exist`; сканер реестра теперь их видит.
+- В карточки `walker`, `camper`, `remark`, `mob_*`, `sr_sound`, `sr_timer`,
+  `sr_teleport`, `ph_door`, `ph_gate` добавлены подробные блоки.
+- 80 тестов.

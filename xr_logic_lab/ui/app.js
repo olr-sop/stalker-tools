@@ -764,6 +764,20 @@ function renderSchemeList() {
     });
     list.append(item);
   }
+  const tutorialHaystack = "туториалы источники sdk сверка официальные неофициальные";
+  if (!filter || tutorialHaystack.includes(filter)) {
+    const item = el("div", "scheme-item");
+    item.append(el("span", "", "Туториалы и сверка"), el("span", "type", "справочник"));
+    item.title = "Неофициальные туториалы и отличия от текущего OLR";
+    item.addEventListener("click", () => {
+      state.selectedScheme = null;
+      state.currentPath = null;
+      renderSchemeList();
+      renderSpawnList();
+      showDocs("17_tutorial_crosscheck.md");
+    });
+    list.append(item);
+  }
 }
 
 function resetDashboard() {

@@ -65,7 +65,7 @@ python -m unittest discover -s xr_logic_lab\tests
 check_xr_logic_lab.cmd D:\Games\OLR\gamedata
 ```
 
-Сейчас: **77 тестов**, **90 диагностик** корпуса (67 P1, 23 P2, 0 P0),
+Сейчас: **80 тестов**, **90 диагностик** корпуса (67 P1, 23 P2, 0 P0),
 GULAG — **8 P2**, 0 P0/P1.
 
 ## Ограничения
@@ -78,5 +78,6 @@ GULAG — **8 P2**, 0 P0/P1.
 
 Подробности: [docs/xr_logic/README.md](../docs/xr_logic/README.md),
 [Схемы внутри схем](../docs/xr_logic/16_nested_schemes.md),
+[Туториалы и сверка](../docs/xr_logic/17_tutorial_crosscheck.md),
 [GULAG_LTX.md](../docs/xr_logic/GULAG_LTX.md),
 [11_validation.md](../docs/xr_logic/11_validation.md).

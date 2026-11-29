@@ -960,3 +960,20 @@ Deep cards, golden-тесты, AI-пути, spawn, визуальный реда
 - Новый `core/generic_schemes.py` и `docs/xr_logic/16_nested_schemes.md`.
 - UI: пункт «Вложенные схемы», тип `мутанты` вместо `mobile`.
 - 77 тестов.
+
+
+---
+
+## Шаг 33 — 2026-11-29 — туториалы и path flags
+
+- Собраны 63 ссылки на неофициальные туториалы; оформлены как примеры,
+  не как источник истины.
+- Сверка с OLR: `move_mgr.script` подтверждает `a/p/s/sig/t/syn/sigtm`;
+  `path_end` не найден.
+- `danger`: расхождение defaults (150/150 против 50/50 в туториалах),
+  отсутствие generic expiration/inertion.
+- `registry.py`: добавлен разбор прямых `ini:r_string`/`ini:line_exist`;
+  `sr_sound`, `mob_camp`, `mob_home`, `mob_jump` получили новые поля.
+- `scheme_guides.py`: подробные блоки для walker/camper/remark, mob_*,
+  sr_sound/sr_timer/sr_teleport, ph_door/ph_gate.
+- 80 тестов.

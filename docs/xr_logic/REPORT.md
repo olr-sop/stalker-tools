@@ -396,3 +396,21 @@ check_xr_logic_lab.cmd Q:\OLRDev\OLR\gamedata
   `danger_condition`.
 - `stype_mobile` — **мутанты**, не «mobile»; исправлены подписи в UI.
 - 77 тестов; корпус 90 диагностик, GULAG 8 P2.
+
+
+---
+
+## 21. Обновление 21 — 2026-11-29 — туториалы и сверка
+
+- Новый [17_tutorial_crosscheck.md](17_tutorial_crosscheck.md): 63 ссылки
+  на неофициальные туториалы, правила использования и сверка с OLR.
+- Подтверждены флаги путей `a/p/s/sig/t/syn/sigtm`; `path_end` в OLR не
+  найден.
+- Зафиксированы отличия `danger` (150/150 в OLR) и отсутствие
+  `danger_expiration_time`/общего `danger_inertion_time`.
+- `sniper` — флаг `camper`; `zoneguard`/`sr_silence`/`sr_robbery`/`ph_heavy`
+  в реестре OLR отсутствуют.
+- Сканер реестра теперь видит прямые `ini:r_string`/`ini:line_exist`.
+- Подробные блоки в карточках `walker`, `camper`, `remark`, `mob_*`,
+  `sr_sound`, `sr_timer`, `sr_teleport`, `ph_door`, `ph_gate`.
+- 80 тестов; 90 диагностик корпуса, GULAG 8 P2.

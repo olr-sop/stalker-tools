@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 
 from .generic_schemes import GENERIC_CARDS
 from .registry import SchemeSpec
+from .scheme_guides import SCHEME_GUIDES
 
 
 @dataclass
@@ -102,6 +103,8 @@ FIELD_HINTS.update({
     "attack_sound": "звук атаки/выстрела",
     "auto_fire": "автоматически стрелять по цели",
     "avoid_pos": "позиция/точка, которую нужно обходить",
+    "aggressive_home": "мутант бежит к point_home, а не идёт",
+    "skip_transfer_enemy": "не принимать врага от другого мутанта, если он его увидел",
     "bone": "кость объекта, к которой применяется импульс/эффект",
     "breakable": "можно ли сломать объект",
     "cam_effector": "имя камерного эффектора",
@@ -1039,7 +1042,7 @@ DEEP_CARDS: dict[str, dict] = {
             "zone_enter/leave запускают/останавливают.",
             "update двигает партикл по path.",
         ],
-        "usage": "[logic]\nactive = sr_particle\n\n[sr_particle]\nname = my_particle\npath = particle_path\nmode = 0",
+        "usage": "[logic]\nactive = sr_particle\n\n[sr_particle]\nname = my_particle\npath = particle_path\nmode = 2",
         "notes": ["name/path/mode обязательны.", "looped — bool."],
     },
     "sr_postprocess": {
@@ -1086,6 +1089,8 @@ DEEP_CARDS: dict[str, dict] = {
 
 CURATED.update(DEEP_CARDS)
 CURATED.update(GENERIC_CARDS)
+for _name, _extra in SCHEME_GUIDES.items():
+    CURATED.setdefault(_name, {}).update(_extra)
 
 
 def scheme_origin(scheme: str, spec: SchemeSpec) -> tuple[str, str]:

@@ -36,7 +36,7 @@ run_xr_logic_lab.cmd D:\Games\OLR\gamedata
 check_xr_logic_lab.cmd D:\Games\OLR\gamedata
 ```
 
-- 80 схем, 1192 LTX, 77 тестов.
+- 80 схем, 1192 LTX, 80 тестов.
 - 90 диагностик корпуса: 67 P1, 23 P2, 0 P0.
 - GULAG: 138 статических работ, 8 P2.
 - Вкладки: Файлы, Схемы, Spawn, Gulag, Ошибки.
@@ -51,6 +51,7 @@ check_xr_logic_lab.cmd D:\Games\OLR\gamedata
 - [Архитектура](docs/architecture.md)
 - [XR Logic](docs/xr_logic/README.md)
 - [Схемы внутри схем](docs/xr_logic/16_nested_schemes.md)
+- [Неофициальные туториалы и сверка](docs/xr_logic/17_tutorial_crosscheck.md)
 - [Ошибки и решения](docs/troubleshooting.md)
 
 Тесты XR Logic Lab:

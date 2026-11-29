@@ -395,3 +395,23 @@ python -m xr_logic_lab --gamedata Q:\OLRDev\OLR\gamedata validate --no-paths
   таблицу `danger_condition`.
 - `stype_mobile` в UI и документации — **мутанты**.
 - 77 тестов; основной корпус и GULAG без изменений.
+
+
+---
+
+## Обновление 21 — 2026-11-29 — туториалы, пути, сверка
+
+- Добавлен `17_tutorial_crosscheck.md`: 63 ссылки на неофициальные
+  туториалы, разложенные по темам, и сверка с OLR.
+- Зафиксированы флаги путей `a/p/s/sig/t/syn/sigtm` и отсутствие `path_end`
+  в текущих OLR-скриптах.
+- `danger`: defaults 150/150, `ignore_distance_hit`; generic
+  `danger_expiration_time`/`danger_inertion_time` не реализованы.
+- `sniper` — флаг `camper`, а не схема; `zoneguard`, `sr_silence`,
+  `sr_robbery`, `ph_heavy` в реестре OLR отсутствуют.
+- Сканер реестра видит прямые `ini:r_string`/`ini:line_exist`; у `sr_sound`
+  появились `snd`/`type`, у `mob_camp` — `skip_transfer_enemy`, у
+  `mob_home` — `aggressive_home`.
+- Карточки `walker`, `camper`, `remark`, `mob_*`, `sr_sound`, `sr_timer`,
+  `sr_teleport`, `ph_door`, `ph_gate` дополнены.
+- 80 тестов; корпус и GULAG без изменений.

@@ -18,6 +18,15 @@ METHOD_RE = re.compile(r"^\s*function\s+([A-Za-z_]\w*)[.:]([A-Za-z_]\w*)\s*\(", 
 ACTION_ID_RE = re.compile(r"xr_actions_id\.(?!script\b)(\w+)")
 EVALUATOR_ID_RE = re.compile(r"xr_evaluators_id\.(?!script\b)(\w+)")
 CFG_CALL_RE = re.compile(r"\b(?:utils|xr_logic)\.(cfg_get_\w+)\s*\(")
+DIRECT_INI_RE = re.compile(r'\bini:(r_\w+|line_exist)\s*\(\s*section\s*,\s*"([^"]+)"')
+DIRECT_INI_KINDS = {
+    "r_string": "string",
+    "r_bool": "bool",
+    "r_float": "float",
+    "r_s32": "number",
+    "r_u32": "number",
+    "line_exist": "string",
+}
 
 
 @dataclass
@@ -68,6 +77,76 @@ class Registry:
 def read_script(path: Path) -> tuple[str, str]:
     text, encoding = decode_bytes(path.read_bytes())
     return text, encoding
+
+
+def strip_lua_comments(text: str) -> str:
+    """Remove Lua comments while preserving line breaks and string literals."""
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    quote: str | None = None
+    while i < n:
+        ch = text[i]
+        if quote is not None:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(text[i + 1])
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+
+        if ch == "-" and i + 1 < n and text[i + 1] == "-":
+            j = i + 2
+            if j < n and text[j] == "[":
+                k = j + 1
+                eq = 0
+                while k < n and text[k] == "=":
+                    eq += 1
+                    k += 1
+                if k < n and text[k] == "[":
+                    close = "]" + "=" * eq + "]"
+                    i = k + 1
+                    while i < n and not text.startswith(close, i):
+                        if text[i] == "\n":
+                            out.append("\n")
+                        i += 1
+                    i += len(close)
+                    continue
+            i += 2
+            while i < n and text[i] not in "\r\n":
+                i += 1
+            continue
+
+        if ch in ('"', "'"):
+            quote = ch
+            out.append(ch)
+            i += 1
+            continue
+
+        if ch == "[":
+            j = i + 1
+            eq = 0
+            while j < n and text[j] == "=":
+                eq += 1
+                j += 1
+            if j < n and text[j] == "[":
+                close = "]" + "=" * eq + "]"
+                out.append(text[i:j + 1])
+                i = j + 1
+                while i < n and not text.startswith(close, i):
+                    out.append(text[i])
+                    i += 1
+                if i < n:
+                    out.append(close)
+                    i += len(close)
+                continue
+
+        out.append(ch)
+        i += 1
+    return "".join(out)
 
 
 def find_call_end(text: str, open_index: int) -> int:
@@ -144,6 +223,7 @@ def unquote(value: str) -> str | None:
 
 
 def collect_fields(text: str) -> tuple[dict[str, FieldSpec], dict[str, FieldSpec]]:
+    text = strip_lua_comments(text)
     required: dict[str, FieldSpec] = {}
     optional: dict[str, FieldSpec] = {}
     for match in CFG_CALL_RE.finditer(text):
@@ -169,6 +249,23 @@ def collect_fields(text: str) -> tuple[dict[str, FieldSpec], dict[str, FieldSpec
             optional.pop(name.lower(), None)
         elif name.lower() not in required:
             optional.setdefault(name.lower(), spec)
+    # Some schemes read literal fields directly through the ini object,
+    # bypassing utils.cfg_get_*.  Example: sr_sound reads snd/type with
+    # ini:r_string and ini:line_exist.  These are still scheme fields.
+    for match in DIRECT_INI_RE.finditer(text):
+        method, name = match.groups()
+        key = name.lower()
+        if key in required or key in optional:
+            continue
+        line = text[: match.start()].count("\n") + 1
+        spec = FieldSpec(
+            name=name,
+            kind=DIRECT_INI_KINDS.get(method, "string"),
+            mandatory=False,
+            line=line,
+            reader=f"ini:{method}",
+        )
+        optional.setdefault(key, spec)
     return required, optional
 
 
