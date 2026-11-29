@@ -472,11 +472,14 @@ class Handler(BaseHTTPRequestHandler):
             )
             if info.origin_note and info.origin != "standard":
                 intro += f"<p class=\"manual-note\">{info.origin_note}</p>"
-            how = "".join(f"<li>{x}</li>" for x in info.how)
-            if how:
-                intro += f"<h2>Как работает</h2><ol>{how}</ol>"
+            if info.details:
+                intro += "<h2>Подробно</h2>" + _render_markdown(info.details)
+            else:
+                how = "".join(f"<li>{x}</li>" for x in info.how)
+                if how:
+                    intro += f"<h2>Как работает</h2><ol>{how}</ol>"
             if info.usage:
-                intro += "<h2>Как использовать</h2>" + _render_markdown("```ini\n" + info.usage + "\n```")
+                intro += "<h2>Пример</h2>" + _render_markdown("```ini\n" + info.usage + "\n```")
             if info.notes:
                 intro += "<h2>Важно</h2><ul>" + "".join(f"<li>{x}</li>" for x in info.notes) + "</ul>"
             fields_rows = []
@@ -502,8 +505,6 @@ class Handler(BaseHTTPRequestHandler):
                 type_notes = [FIELD_TYPE_HINTS[k] for k in used_types if k in FIELD_TYPE_HINTS]
                 if type_notes:
                     intro += "<h3>Что означают типы</h3><ul>" + "".join(f"<li>{x}</li>" for x in type_notes) + "</ul>"
-            if info.details:
-                intro += "<h2>Подробно</h2>" + _render_markdown(info.details)
             examples_html = ""
             if examples:
                 examples_html = "<h2>Примеры</h2><ul>" + "".join(
