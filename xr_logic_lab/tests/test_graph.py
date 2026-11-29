@@ -61,6 +61,23 @@ on_info = {+foo} missing
         self.assertTrue(any(e.target == "missing" and e.missing for e in graph.edges))
         self.assertIn("missing", graph.nodes)
 
+    def test_danger_condition_helper_edge(self):
+        text = """
+[logic]
+active = kamp1
+danger = danger_condition
+
+[kamp1]
+center_point = camp
+
+[danger_condition]
+ignore_distance = 10
+"""
+        graph = build_graph(parse_text(text), self.registry)
+        self.assertTrue(any(e.source == "[logic]" and e.target == "danger_condition" for e in graph.edges))
+        self.assertTrue(graph.nodes["danger_condition"].reachable)
+        self.assertEqual(graph.unreachable, [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -116,8 +116,6 @@ def _add_edge(graph: Graph, source: str, target: str, field_name: str, line: int
     target = target.strip()
     if not target or target.lower() in ("nil", "never", "no_meet", "default_meet"):
         return
-    if target.lower().startswith("danger_condition"):
-        return
     key = (source, target, field_name, raw)
     if any((e.source, e.target, e.field, e.raw) == key for e in graph.edges):
         return
