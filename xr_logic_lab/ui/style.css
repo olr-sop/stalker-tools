@@ -426,7 +426,7 @@ h1 { font-size: 15px; margin: 0; }
 .graph-node.active rect { stroke: #7cc4ff; stroke-width: 2; filter: drop-shadow(0 0 4px rgba(124,196,255,.5)); }
 .graph-node.active text { fill: #ffffff; }
 .graph-canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
-.graph-svg { display: block; }
+.graph-svg { display: block; overflow: visible; }
 .graph-legend { position: absolute; left: 8px; bottom: 8px; display: flex; gap: 10px; align-items: center; background: rgba(11,16,21,.82); padding: 3px 6px; border-radius: 4px; pointer-events: none; }
 .graph-card.graph-expanded .graph-legend { top: 8px; bottom: auto; }
 .graph-controls { position: absolute; right: 8px; top: 8px; display: flex; gap: 4px; background: rgba(11,16,21,.85); padding: 3px; border-radius: 5px; border: 1px solid var(--line); }
