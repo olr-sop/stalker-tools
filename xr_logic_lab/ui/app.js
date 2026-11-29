@@ -673,6 +673,48 @@ function simParams() {
   };
 }
 
+function invalidateSimulation() {
+  if (!state.trace) return;
+  state.trace = null;
+  renderTrace();
+}
+
+async function startSimulation() {
+  const button = $("btn-sim-start");
+  const label = button.textContent;
+  const advanced = document.querySelector(".sim-advanced");
+  if (advanced) advanced.open = false;
+  button.disabled = true;
+  button.textContent = "Симуляция…";
+  setStatus("запускаю симуляцию…");
+  try {
+    const data = await api("/api/simulate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: analysisText(), ...simParams() }),
+    });
+    state.trace = data;
+    renderTrace();
+    const transitions = (data.events || []).filter((e) => e.outcome === "switched").length;
+    setStatus(`симуляция: ${transitions} ${pluralRu(transitions, "переход", "перехода", "переходов")}`, "ok");
+  } catch (err) {
+    state.trace = null;
+    renderTrace();
+    $("trace").className = "scroll";
+    $("trace").textContent = `Не удалось запустить симуляцию: ${err}`;
+    setStatus("ошибка симуляции", "err");
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
+  }
+}
+
+function resetSimulation() {
+  state.trace = null;
+  renderTrace();
+  setStatus("симуляция сброшена", "ok");
+}
+
 // ---------------------------------------------------------------------------
 // Tree
 // ---------------------------------------------------------------------------
@@ -1459,23 +1501,30 @@ async function saveFile() {
   }
 }
 
-async function analyze() {
-  if (document.querySelector(".layout").classList.contains("catalog-mode")) activateSideTab("tree");
-  clearSymbol();
+function analysisText() {
   let text = $("editor").value;
   if (state.gulagMode && state.gulagRoot) {
     const escaped = state.gulagRoot.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     text = text.replace(new RegExp(`^(\\s*)\\[${escaped}\\]`, "m"), "$1[logic]");
   }
+  return text;
+}
+
+async function analyze() {
+  if (document.querySelector(".layout").classList.contains("catalog-mode")) activateSideTab("tree");
+  clearSymbol();
+  const text = analysisText();
+  state.trace = null;
+  renderTrace();
   setStatus("проверяю…");
   try {
     const data = await api("/api/analyze", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, path: state.currentPath || "<editor>", gulag: state.gulagMode, ...simParams() }),
+      body: JSON.stringify({ text, path: state.currentPath || "<editor>", gulag: state.gulagMode }),
     });
     state.diags = data.diagnostics || [];
-    state.trace = data.trace || null;
+    state.trace = null;
     state.graph = data.graph || null;
     state.analysisTarget = data.analysis_target || null;
     state.meta = { paths: data.paths_checked || 0, resources: data.resources || null };
@@ -1568,6 +1617,93 @@ function renderDiagnostics() {
 // ---------------------------------------------------------------------------
 // Trace
 // ---------------------------------------------------------------------------
+const TRACE_OUTCOMES = {
+  activated: "стартовая схема",
+  switched: "переход",
+  matched: "условие совпало",
+  skipped: "пропущено",
+  "effects-only": "только эффекты",
+  "no-match": "без перехода",
+  "no-section": "секция не найдена",
+  unknown: "неизвестное условие",
+};
+
+const TRACE_FIELDS = {
+  active: "выбор стартовой схемы",
+  on_info: "проверка инфопорций",
+  on_signal: "проверка сигнала",
+  on_timer: "проверка таймера",
+  on_game_timer: "проверка игрового таймера",
+  on_actor_dist_le: "актор близко и виден",
+  on_actor_dist_ge: "актор далеко и виден",
+  on_actor_dist_le_nvis: "актор близко без проверки видимости",
+  on_actor_dist_ge_nvis: "актор далеко без проверки видимости",
+  on_actor_in_zone: "актор в зоне",
+  on_actor_not_in_zone: "актор вне зоны",
+  on_actor_inside: "актор внутри",
+  on_actor_outside: "актор снаружи",
+  on_combat: "проверка боя",
+  on_hit: "проверка попадания",
+  on_death: "проверка смерти",
+  on_use: "проверка использования",
+};
+
+function traceTime(ms) {
+  return Number.isFinite(Number(ms)) ? `${Number(ms)} мс` : "—";
+}
+
+function pluralRu(n, one, few, many) {
+  const value = Math.abs(Number(n));
+  if (value % 10 === 1 && value % 100 !== 11) return one;
+  if (value % 10 >= 2 && value % 10 <= 4 && (value % 100 < 10 || value % 100 >= 20)) return few;
+  return many;
+}
+
+function traceField(field) {
+  if (!field) return "—";
+  return `${field} · ${TRACE_FIELDS[field] || "проверка условия"}`;
+}
+
+function traceOutcome(outcome) {
+  return TRACE_OUTCOMES[outcome] || outcome || "событие";
+}
+
+function traceDetail(detail) {
+  const text = String(detail || "").trim();
+  const map = {
+    "no transition matched": "Ни одно условие не совпало.",
+    "section is nil": "Секция nil — активной схемы нет.",
+    "activated": "Схема активирована.",
+    "switched": "Выполнен переход в другую секцию.",
+  };
+  return map[text] || text;
+}
+
+function traceEventCard(event, step) {
+  const card = el("div", "trace-item " + (event.outcome || ""));
+  const head = el("div", "trace-head");
+  head.append(
+    el("span", "trace-step", `#${step}`),
+    el("span", "trace-time", traceTime(event.time)),
+    el("span", "trace-field", traceField(event.field)),
+    el("span", "trace-outcome", traceOutcome(event.outcome)),
+  );
+  card.append(head);
+
+  const place = [];
+  if (event.section) place.push(`Секция: ${event.section}`);
+  if (event.target) place.push(`→ ${event.target}`);
+  if (place.length) card.append(el("div", "trace-detail", place.join("  ")));
+
+  const detail = traceDetail(event.detail);
+  if (detail && event.outcome !== "activated" && event.outcome !== "switched") {
+    card.append(el("div", "trace-detail", detail));
+  }
+  if ((event.effects || []).length) card.append(el("div", "trace-effects", "Эффекты: " + event.effects.join(", ")));
+  if (event.clause && event.clause.raw) card.append(el("div", "trace-clause", event.clause.raw));
+  return card;
+}
+
 function renderTrace() {
   const box = $("trace");
   box.textContent = "";
@@ -1575,27 +1711,60 @@ function renderTrace() {
   const data = state.trace;
   if (!data) {
     box.className = "scroll empty";
-    box.textContent = "Нет трассировки.";
+    box.textContent = "Симуляция не запущена. Задайте инфопорции и нажмите «Начать симуляцию».";
     return;
   }
-  const summary = el("div", "trace-item");
-  summary.append(el("div", "trace-head", `initial: ${data.initial || "<none>"}  →  final: ${data.final.section || "<none>"}`));
+
+  const events = data.events || [];
+  const finalSection = data.final && data.final.section ? data.final.section : "—";
+  const transitions = events.filter((e) => e.outcome === "switched").length;
+  const summary = el("div", "trace-item trace-summary");
+  summary.append(el("div", "trace-detail", `${data.initial || "—"}  →  ${finalSection}`));
+  summary.append(el("div", "trace-detail", `Событий: ${events.length} · переходов: ${transitions}`));
   for (const warning of data.warnings || []) summary.append(el("div", "warning", "! " + warning));
   box.append(summary);
 
-  for (const event of data.events || []) {
-    const card = el("div", "trace-item " + (event.outcome || ""));
-    const head = el("div", "trace-head");
-    head.append(
-      el("span", "trace-time", `[${event.time}]`),
-      el("span", "trace-field", event.field || "-"),
-      el("span", "trace-detail", `${event.outcome || ""}${event.target ? " → " + event.target : ""}`),
-    );
-    card.append(head);
-    if (event.detail) card.append(el("div", "trace-detail", event.detail));
-    if ((event.effects || []).length) card.append(el("div", "trace-effects", "effects: " + event.effects.join(", ")));
-    if (event.clause && event.clause.raw) card.append(el("div", "trace-clause", event.clause.raw));
-    box.append(card);
+  if (!events.length) {
+    box.append(el("div", "trace-item no-match", "Переходов не было: за выбранные шаги ни одно условие не совпало."));
+    return;
+  }
+
+  let index = 0;
+  let step = 0;
+  while (index < events.length) {
+    const event = events[index];
+    step += 1;
+    if (event.outcome === "no-match") {
+      let end = index;
+      while (
+        end + 1 < events.length
+        && events[end + 1].outcome === "no-match"
+        && events[end + 1].section === event.section
+        && events[end + 1].field === event.field
+        && (events[end + 1].detail || "") === (event.detail || "")
+      ) {
+        end += 1;
+      }
+      if (end > index) {
+        const last = events[end];
+        const card = el("div", "trace-item no-match");
+        const head = el("div", "trace-head");
+        head.append(
+          el("span", "trace-step", `#${step}`),
+          el("span", "trace-time", `${traceTime(event.time)}–${traceTime(last.time)}`),
+          el("span", "trace-field", traceField(event.field)),
+          el("span", "trace-outcome", `без перехода ×${end - index + 1}`),
+        );
+        card.append(head);
+        if (event.section) card.append(el("div", "trace-detail", `Секция: ${event.section}`));
+        card.append(el("div", "trace-detail", "Условие не совпало; схема осталась прежней."));
+        box.append(card);
+        index = end + 1;
+        continue;
+      }
+    }
+    box.append(traceEventCard(event, step));
+    index += 1;
   }
 }
 
@@ -2016,6 +2185,7 @@ function init() {
   $("editor").addEventListener("input", () => {
     state.dirty = true;
     state.activeRange = null;
+    invalidateSimulation();
     localStorage.setItem("xr_logic_lab_editor", $("editor").value);
     renderHighlight();
     clearSymbol();
@@ -2031,6 +2201,14 @@ function init() {
   });
 
   $("btn-check").addEventListener("click", analyze);
+  $("btn-sim-start").addEventListener("click", startSimulation);
+  $("btn-sim-reset").addEventListener("click", resetSimulation);
+  for (const id of ["sim-infos", "sim-dist", "sim-steps", "sim-dt", "sim-seed"]) {
+    $(id).addEventListener("input", invalidateSimulation);
+  }
+  for (const id of ["sim-see", "sim-inside"]) {
+    $(id).addEventListener("change", invalidateSimulation);
+  }
   $("btn-open-cfg").addEventListener("click", () => {
     if (state.spawnCfg && state.spawnCfg.path) openCfgPath(state.spawnCfg.path);
   });

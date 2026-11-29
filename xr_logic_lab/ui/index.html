@@ -105,16 +105,26 @@
         </div>
         <div class="dash-card trace-card">
           <div class="card-head">Трассировка <button id="btn-trace-help" class="ghost help-btn" title="Что такое трассировка">?</button></div>
+          <div class="trace-hint">Проверяет <code>on_*</code> по шагам. Инфопорции — через запятую.</div>
           <div class="sim-controls">
-            <label>infos <input id="sim-infos" placeholder="foo, bar" autocomplete="off"></label>
-            <label>dist <input id="sim-dist" type="number" value="10" step="1"></label>
-            <label>steps <input id="sim-steps" type="number" value="10" step="1"></label>
-            <label>dt <input id="sim-dt" type="number" value="1000" step="100"></label>
-            <label class="check"><input id="sim-see" type="checkbox" checked> видит</label>
-            <label class="check"><input id="sim-inside" type="checkbox"> внутри</label>
-            <label>seed <input id="sim-seed" type="number" value="1" step="1"></label>
+            <label class="sim-infos-label" title="Инфопорции, которые уже есть у актора. Через запятую.">Инфопорции <input id="sim-infos" placeholder="foo, bar" autocomplete="off"></label>
           </div>
-          <div id="trace" class="scroll empty">Выберите файл.</div>
+          <details class="sim-advanced">
+            <summary title="Дистанция, количество шагов, длительность шага, видимость актора, зона и seed">Параметры шага</summary>
+            <div class="sim-controls sim-advanced-body">
+              <label title="Дистанция от NPC до актора, метров">Дистанция <input id="sim-dist" type="number" value="10" step="1"></label>
+              <label title="Сколько шагов симуляции выполнить">Шагов <input id="sim-steps" type="number" value="10" step="1"></label>
+              <label title="Длительность одного шага в миллисекундах">Шаг, мс <input id="sim-dt" type="number" value="1000" step="100"></label>
+              <label title="Зерно для случайных условий ~N">Сид <input id="sim-seed" type="number" value="1" step="1"></label>
+              <label class="check" title="Считает, что NPC видит актора"><input id="sim-see" type="checkbox" checked> видит</label>
+              <label class="check" title="Считает, что актор внутри зоны/рестриктора"><input id="sim-inside" type="checkbox"> внутри</label>
+            </div>
+          </details>
+          <div class="sim-actions">
+            <button id="btn-sim-start" class="primary">Начать симуляцию</button>
+            <button id="btn-sim-reset" class="ghost">Сбросить симуляцию</button>
+          </div>
+          <div id="trace" class="scroll empty">Симуляция не запущена. Задайте инфопорции и нажмите «Начать симуляцию».</div>
         </div>
         <div class="dash-card graph-card">
           <div class="card-head">Граф состояний <button id="btn-graph-detail" class="ghost help-btn" title="Развернуть граф на всё окно">Развернуть</button></div>

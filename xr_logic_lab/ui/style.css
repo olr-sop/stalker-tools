@@ -321,9 +321,48 @@ h1 { font-size: 15px; margin: 0; }
 }
 .sim-controls input#sim-infos { width: 120px; }
 .sim-controls .check input { width: auto; }
+.trace-hint {
+  padding: 6px 9px;
+  border-bottom: 1px solid var(--line);
+  background: #0f151c;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.trace-hint code { color: var(--accent); }
+.sim-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  background: #111820;
+}
+.sim-actions button { font-size: 11px; padding: 3px 8px; }
+.sim-advanced { border-bottom: 1px solid var(--line); background: #0f151c; }
+.sim-advanced summary {
+  cursor: pointer;
+  padding: 4px 9px;
+  font-size: 10.5px;
+  color: var(--muted);
+  list-style: none;
+}
+.sim-advanced summary::-webkit-details-marker { display: none; }
+.sim-advanced summary::before { content: "▸ "; color: var(--accent); }
+.sim-advanced[open] summary::before { content: "▾ "; }
+.sim-advanced .sim-controls { border-bottom: 0; }
 .trace-card .sim-controls { border-top: 0; border-bottom: 1px solid var(--line); background: #111820; padding: 6px 8px; }
-.trace-card .sim-controls input[type="number"], .trace-card .sim-controls input:not([type]) { width: 56px; }
-.trace-card .sim-controls input#sim-infos { width: 90px; }
+.trace-card .sim-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; }
+.trace-card .sim-controls label { flex-direction: column; align-items: stretch; gap: 2px; white-space: normal; }
+.trace-card .sim-controls label.sim-infos-label { grid-column: 1 / -1; flex-direction: row; align-items: center; }
+.trace-card .sim-controls label.sim-infos-label input { flex: 1; width: auto; }
+.trace-card .sim-actions { flex-direction: column; flex-wrap: nowrap; }
+.trace-card .sim-actions button { width: 100%; }
+.trace-card .sim-controls .check { flex-direction: row; align-items: center; }
+.trace-card .sim-controls input[type="number"], .trace-card .sim-controls input:not([type]) { width: 100%; }
+.trace-card .sim-controls input#sim-infos { width: 100%; }
+.trace-card #trace { display: flex; flex-direction: column; gap: 6px; padding: 7px 8px; }
+.trace-card #trace.empty { display: block; }
 
 /* Dashboard */
 .dash-pane { background: var(--panel); min-width: 0; min-height: 0; padding: 8px; }
@@ -331,7 +370,7 @@ h1 { font-size: 15px; margin: 0; }
   height: 100%;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  grid-template-rows: minmax(180px, 0.9fr) minmax(280px, 1.3fr);
+  grid-template-rows: minmax(320px, 1.15fr) minmax(180px, .85fr);
   gap: 8px;
 }
 .dash-card {
@@ -409,11 +448,29 @@ h1 { font-size: 15px; margin: 0; }
   padding: 5px 7px;
 }
 .trace-item.switched { border-left: 4px solid var(--ok); }
+.trace-item.matched { border-left: 4px solid var(--ok); }
+.trace-item.activated { border-left: 4px solid var(--accent); }
 .trace-item.effects-only { border-left: 4px solid var(--accent); }
-.trace-item.no-match { opacity: .65; }
+.trace-item.no-match { opacity: .82; }
+.trace-item.trace-summary { border-left: 4px solid #4b8dcc; background: #0f1924; }
 .trace-head { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
-.trace-time { font-family: var(--mono); font-size: 10px; color: var(--muted); min-width: 40px; }
-.trace-field { font-family: var(--mono); color: var(--accent); font-size: 11px; }
+.trace-step { font-family: var(--mono); font-size: 10px; color: #7f8c9c; min-width: 26px; }
+.trace-time { font-family: var(--mono); font-size: 10px; color: var(--muted); min-width: 74px; }
+.trace-field { font-family: var(--mono); color: var(--accent); font-size: 10.5px; }
+.trace-outcome {
+  margin-left: auto;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: #26313d;
+  color: #c8d4e2;
+  font-size: 9.5px;
+  line-height: 16px;
+}
+.trace-item.switched .trace-outcome { background: #173b2a; color: #8fe0b0; }
+.trace-item.matched .trace-outcome { background: #173b2a; color: #8fe0b0; }
+.trace-item.activated .trace-outcome { background: #173247; color: #9dd5ff; }
+.trace-item.effects-only .trace-outcome { background: #1b3346; color: #a9d8ff; }
+.trace-item.no-match .trace-outcome { background: #242b33; color: #9ba7b6; }
 .trace-detail { color: var(--muted); font-size: 11px; }
 .trace-effects { margin-top: 3px; font-family: var(--mono); font-size: 10px; color: var(--warn); }
 .trace-clause { margin-top: 3px; font-family: var(--mono); font-size: 10px; color: #a9b7c7; white-space: pre-wrap; }
