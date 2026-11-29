@@ -428,9 +428,11 @@ h1 { font-size: 15px; margin: 0; }
 .graph-canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .graph-svg { display: block; }
 .graph-legend { position: absolute; left: 8px; bottom: 8px; display: flex; gap: 10px; align-items: center; background: rgba(11,16,21,.82); padding: 3px 6px; border-radius: 4px; pointer-events: none; }
+.graph-card.graph-expanded .graph-legend { top: 8px; bottom: auto; }
 .graph-controls { position: absolute; right: 8px; top: 8px; display: flex; gap: 4px; background: rgba(11,16,21,.85); padding: 3px; border-radius: 5px; border: 1px solid var(--line); }
 .graph-controls button { padding: 1px 7px; font-size: 12px; line-height: 18px; }
-.graph-node { cursor: pointer; }
+.graph-node { cursor: grab; }
+.graph-wrap.panning .graph-node { cursor: grabbing; }
 .graph-node rect { fill: #16202b; stroke: #33465a; }
 .graph-node.reachable rect { stroke: #3d7a57; }
 .graph-node.unreachable rect { stroke: #8a6b32; fill: #211c12; }
@@ -456,8 +458,17 @@ h1 { font-size: 15px; margin: 0; }
   overflow: auto;
 }
 .graph-detail.muted { color: var(--muted); }
-.graph-card.detail-expanded .graph-wrap { height: 34% !important; min-height: 120px; }
-.graph-card.detail-expanded .graph-detail { max-height: none; height: 58%; }
+.graph-card #graph { display: flex; flex-direction: column; gap: 6px; }
+.graph-card #graph.empty { display: block; }
+.graph-card .graph-wrap { flex: 1 1 auto; height: auto; min-height: 160px; }
+.graph-card.graph-expanded {
+  position: fixed;
+  inset: 46px 8px 8px 8px;
+  z-index: 100;
+  box-shadow: 0 18px 70px rgba(0, 0, 0, .65);
+}
+.graph-card.graph-expanded .graph-wrap { height: auto; min-height: 200px; }
+.graph-card.graph-expanded .graph-detail { display: none; }
 .graph-detail .trace-detail { font-size: 12px; color: #c8d4e2; white-space: normal; }
 .graph-detail .trace-field { font-size: 13px; }
 

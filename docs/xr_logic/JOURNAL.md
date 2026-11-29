@@ -922,3 +922,16 @@ Deep cards, golden-тесты, AI-пути, spawn, визуальный реда
 - `job_text` keeps `[logic@...]` header; `analyze` transforms only the request text.
 - `sectionTokenAt` ignores section header lines.
 - Gulag screenshot updated; 73 tests.
+
+
+---
+
+## Шаг 30 — 2026-11-29 — Интерактивный граф
+
+- `renderGraphSvg` переписан: SVG без минимальной ширины 640 px, начальный `fit` по контейнеру.
+- `graph-expanded` — fixed-оверлей под топбаром; клик по узлу больше не меняет класс карточки.
+- Колесо и кнопки меняют `scale`; `fit` учитывает ручные смещения узлов; `Сброс` возвращает масштаб 1.
+- Перетаскивание узла делит дельту на текущий масштаб; фон — панорама.
+- Sink-секции (`danger_condition`, `wounded`, …) сдвигаются вправо от всех родителей; barycenter-сортировка уменьшает пересечения.
+- `setEdgeHighlight` подсвечивает рёбра выбранного узла; в деталях видны входящие источники.
+- 74 теста; основной корпус 90 диагностик; GULAG 8 P2.

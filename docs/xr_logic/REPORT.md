@@ -357,3 +357,16 @@ check_xr_logic_lab.cmd Q:\OLRDev\OLR\gamedata
 - Gulag jobs grouped by source file, nested inside expandable file groups.
 - Original `[logic@job]` header preserved in the editor; analysis uses a hidden `[logic]` alias.
 - Section references are clickable only inside LTX values, not on section headers themselves.
+
+
+---
+
+## 18. Обновление 18 — 2026-11-29 — Интерактивный граф
+
+![Интерактивный граф](../assets/screenshots/xr_logic_lab_graph.jpg)
+
+- **Развернуть** раскрывает граф на всё окно; **Свернуть** / `Esc` возвращают карточку. Клик по узлу не сворачивает граф.
+- Масштаб: колесо мыши, `−` / `+`, **По размеру**, **Сброс**. Фон перетаскивается, узлы двигаются вручную.
+- Helper-секции без исходящих рёбер (`danger_condition`, `wounded`, `death`) стоят правее всех ссылающихся состояний, поэтому сходящиеся пути видны сразу; barycenter-сортировка уменьшает пересечения.
+- Выбранный узел подсвечивает свои рёбра, а панель деталей перечисляет входящие источники и поля.
+- 74 теста; 90 диагностик основного корпуса; GULAG — 8 P2, 0 P0/P1.

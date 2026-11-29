@@ -55,6 +55,8 @@ const state = {
   sectionNames: new Set(),
   activeRange: null,
   activeNode: null,
+  graphNodeOffsets: {},
+  graphKey: null,
   analysisTarget: null,
 };
 
@@ -1609,12 +1611,29 @@ function svgEl(tag, attrs = {}) {
 }
 
 function renderGraphSvg(data) {
+  if (state.graphKey !== state.currentPath) {
+    state.graphNodeOffsets = {};
+    state.graphKey = state.currentPath;
+  }
+  const offsets = state.graphNodeOffsets;
   const byName = new Map(data.nodes.map((n) => [n.name.toLowerCase(), n]));
   const adjacency = new Map();
+  const incoming = new Map();
+  const outdegree = new Map();
+  for (const node of data.nodes) {
+    const key = node.name.toLowerCase();
+    adjacency.set(key, []);
+    incoming.set(key, []);
+    outdegree.set(key, 0);
+  }
   for (const edge of data.edges) {
     const source = edge.source.toLowerCase();
+    const target = edge.target.toLowerCase();
     if (!adjacency.has(source)) adjacency.set(source, []);
     adjacency.get(source).push(edge);
+    if (!incoming.has(target)) incoming.set(target, []);
+    incoming.get(target).push(edge);
+    outdegree.set(source, (outdegree.get(source) || 0) + 1);
   }
   const depth = new Map();
   const queue = ["[logic]"];
@@ -1635,12 +1654,50 @@ function renderGraphSvg(data) {
     const key = node.name.toLowerCase();
     if (!depth.has(key)) depth.set(key, maxDepth + 1);
   }
+  // Sink helpers (danger_condition, wounded, death, ...) are placed to the
+  // right of every state pointing at them so converging paths stay visible.
+  for (const node of data.nodes) {
+    const key = node.name.toLowerCase();
+    if (key === "[logic]" || (outdegree.get(key) || 0) > 0) continue;
+    let parentDepth = -1;
+    for (const edge of incoming.get(key) || []) {
+      parentDepth = Math.max(parentDepth, depth.get(edge.source.toLowerCase()) ?? -1);
+    }
+    if (parentDepth >= 0) depth.set(key, Math.max(depth.get(key) || 0, parentDepth + 1));
+  }
   maxDepth = Math.max(0, ...Array.from(depth.values()));
   const groups = new Map();
   for (const node of data.nodes) {
     const d = depth.get(node.name.toLowerCase()) ?? maxDepth + 1;
     if (!groups.has(d)) groups.set(d, []);
     groups.get(d).push(node);
+  }
+  const levels = [...groups.keys()].sort((a, b) => a - b);
+  for (const level of levels) groups.get(level).sort((a, b) => a.name.localeCompare(b.name));
+  // Barycenter ordering keeps branches that converge on one helper close
+  // together instead of scattering them by alphabet.
+  const rowIndex = new Map();
+  for (let pass = 0; pass < 4; pass += 1) {
+    for (const level of levels) {
+      const group = groups.get(level);
+      if (level === levels[0]) {
+        group.forEach((node, index) => rowIndex.set(node.name.toLowerCase(), index));
+        continue;
+      }
+      const score = new Map();
+      for (const node of group) {
+        const key = node.name.toLowerCase();
+        const parents = (incoming.get(key) || [])
+          .map((edge) => rowIndex.get(edge.source.toLowerCase()))
+          .filter((value) => value !== undefined);
+        score.set(key, parents.length
+          ? parents.reduce((sum, value) => sum + value, 0) / parents.length
+          : group.length + node.name.length / 1000);
+      }
+      group.sort((a, b) => (score.get(a.name.toLowerCase()) - score.get(b.name.toLowerCase()))
+        || a.name.localeCompare(b.name));
+      group.forEach((node, index) => rowIndex.set(node.name.toLowerCase(), index));
+    }
   }
   const nodeW = 190, nodeH = 26, gapX = 60, gapY = 10;
   let maxRows = 1;
@@ -1651,8 +1708,8 @@ function renderGraphSvg(data) {
   const svg = svgEl("svg", {
     class: "graph-svg",
     viewBox: `0 0 ${width} ${height}`,
-    width: Math.max(640, width),
-    height: Math.max(180, height),
+    width,
+    height,
     preserveAspectRatio: "xMinYMin meet",
   });
   const defs = svgEl("defs");
@@ -1667,14 +1724,26 @@ function renderGraphSvg(data) {
       positions.set(node.name.toLowerCase(), { x: 10 + d * (nodeW + gapX), y: 10 + index * (nodeH + gapY), node });
     });
   }
+  const edgeViews = [];
+  const nodeViews = new Map();
+  const edgePath = (sourceKey, targetKey) => {
+    const source = positions.get(sourceKey);
+    const target = positions.get(targetKey);
+    if (!source || !target) return "";
+    const so = offsets[sourceKey] || { x: 0, y: 0 };
+    const to = offsets[targetKey] || { x: 0, y: 0 };
+    const x1 = source.x + so.x + nodeW;
+    const y1 = source.y + so.y + nodeH / 2;
+    const x2 = target.x + to.x;
+    const y2 = target.y + to.y + nodeH / 2;
+    return `M ${x1} ${y1} C ${x1 + gapX / 2} ${y1}, ${x2 - gapX / 2} ${y2}, ${x2} ${y2}`;
+  };
   for (const edge of data.edges) {
-    const source = positions.get(edge.source.toLowerCase());
-    const target = positions.get(edge.target.toLowerCase());
-    if (!source || !target) continue;
-    const x1 = source.x + nodeW, y1 = source.y + nodeH / 2;
-    const x2 = target.x, y2 = target.y + nodeH / 2;
+    const sourceKey = edge.source.toLowerCase();
+    const targetKey = edge.target.toLowerCase();
+    if (!positions.has(sourceKey) || !positions.has(targetKey)) continue;
     const path = svgEl("path", {
-      d: `M ${x1} ${y1} C ${x1 + gapX / 2} ${y1}, ${x2 - gapX / 2} ${y2}, ${x2} ${y2}`,
+      d: "",
       fill: "none",
       stroke: edge.missing ? "#ff5f5f" : "#5f7186",
       "stroke-width": 1.1,
@@ -1685,9 +1754,11 @@ function renderGraphSvg(data) {
     title.textContent = `${edge.source} --${edge.field}--> ${edge.target}`;
     path.append(title);
     svg.append(path);
+    edgeViews.push({ edge, path, sourceKey, targetKey });
   }
   for (const node of data.nodes) {
-    const pos = positions.get(node.name.toLowerCase());
+    const key = node.name.toLowerCase();
+    const pos = positions.get(key);
     if (!pos) continue;
     const cls = node.is_logic ? "logic" : (!node.exists ? "missing" : (!node.reachable ? "unreachable" : "reachable"));
     const g = svgEl("g", { class: "graph-node " + cls + (state.activeNode === node.name ? " active" : "") });
@@ -1700,22 +1771,99 @@ function renderGraphSvg(data) {
     g.append(title);
     g.__graphNode = node;
     g.__graphData = data;
+    g.__graphKey = key;
     svg.append(g);
+    nodeViews.set(key, g);
   }
+  const updateNodePositions = () => {
+    for (const item of edgeViews) item.path.setAttribute("d", edgePath(item.sourceKey, item.targetKey));
+    for (const [key, g] of nodeViews) {
+      const off = offsets[key] || { x: 0, y: 0 };
+      g.setAttribute("transform", `translate(${off.x} ${off.y})`);
+    }
+  };
+  updateNodePositions();
+  const setEdgeHighlight = (name) => {
+    const key = name.toLowerCase();
+    for (const item of edgeViews) {
+      const connected = item.sourceKey === key || item.targetKey === key;
+      item.path.setAttribute("opacity", connected ? "0.95" : "0.12");
+      item.path.setAttribute("stroke-width", connected ? "2.1" : "1.1");
+      item.path.setAttribute("stroke", connected ? "#7cc4ff" : (item.edge.missing ? "#ff5f5f" : "#5f7186"));
+    }
+  };
+  if (state.activeNode) setEdgeHighlight(state.activeNode);
+
   const wrap = el("div", "graph-wrap");
   const canvas = el("div", "graph-canvas");
   canvas.append(svg);
   wrap.append(canvas);
-  wrap.style.height = "calc(100% - 34px)";
 
-  // Free pan/zoom: works even when the graph fits the card.
+  // Free pan/zoom plus draggable nodes.
   let tx = 0, ty = 0, scale = 1;
   const apply = () => { canvas.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`; };
+  const fit = () => {
+    const rect = wrap.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    let minX = 0, minY = 0, maxX = width, maxY = height;
+    for (const [key, pos] of positions) {
+      const off = offsets[key] || { x: 0, y: 0 };
+      minX = Math.min(minX, pos.x + off.x);
+      minY = Math.min(minY, pos.y + off.y);
+      maxX = Math.max(maxX, pos.x + off.x + nodeW);
+      maxY = Math.max(maxY, pos.y + off.y + nodeH);
+    }
+    const bboxW = Math.max(1, maxX - minX);
+    const bboxH = Math.max(1, maxY - minY);
+    const availableW = Math.max(40, rect.width - 28);
+    const availableH = Math.max(40, rect.height - 56);
+    scale = Math.min(1.5, Math.max(0.18, Math.min(availableW / bboxW, availableH / bboxH)));
+    tx = (rect.width - bboxW * scale) / 2 - minX * scale;
+    ty = 34 + Math.min(90, Math.max(0, (availableH - bboxH * scale) / 2)) - minY * scale;
+    apply();
+  };
+  wrap.__fitGraph = fit;
+  let fitted = false;
+  const ensureFit = () => {
+    if (fitted || !wrap.isConnected) return;
+    const rect = wrap.getBoundingClientRect();
+    if (!rect.width || !rect.height) {
+      requestAnimationFrame(ensureFit);
+      return;
+    }
+    fitted = true;
+    fit();
+  };
+  requestAnimationFrame(ensureFit);
+  setTimeout(ensureFit, 80);
+  const activateNode = (nodeEl) => {
+    state.activeNode = nodeEl.__graphNode.name;
+    for (const g of document.querySelectorAll(".graph-node")) g.classList.toggle("active", g === nodeEl);
+    setEdgeHighlight(nodeEl.__graphNode.name);
+    showNodeDetail(nodeEl.__graphNode, nodeEl.__graphData);
+    if (nodeEl.__graphNode.line) focusSection(nodeEl.__graphNode.line);
+  };
   let drag = null;
+  let dragNode = null;
   let moved = false;
   let suppressClick = false;
   wrap.addEventListener("pointerdown", (event) => {
     if (event.button !== 0) return;
+    if (event.target.closest && event.target.closest(".graph-controls")) return;
+    const nodeEl = event.target.closest ? event.target.closest(".graph-node") : null;
+    if (nodeEl && nodeEl.__graphNode) {
+      event.preventDefault();
+      const key = nodeEl.__graphKey;
+      const off = offsets[key] || { x: 0, y: 0 };
+      dragNode = {
+        el: nodeEl, key, startX: event.clientX, startY: event.clientY,
+        ox: off.x, oy: off.y,
+      };
+      moved = false;
+      suppressClick = false;
+      wrap.setPointerCapture(event.pointerId);
+      return;
+    }
     event.preventDefault();
     drag = { x: event.clientX, y: event.clientY, tx, ty };
     moved = false;
@@ -1723,6 +1871,14 @@ function renderGraphSvg(data) {
     wrap.setPointerCapture(event.pointerId);
   });
   wrap.addEventListener("pointermove", (event) => {
+    if (dragNode) {
+      const dx = event.clientX - dragNode.startX;
+      const dy = event.clientY - dragNode.startY;
+      if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
+      offsets[dragNode.key] = { x: dragNode.ox + dx / scale, y: dragNode.oy + dy / scale };
+      updateNodePositions();
+      return;
+    }
     if (!drag) return;
     const dx = event.clientX - drag.x;
     const dy = event.clientY - drag.y;
@@ -1731,44 +1887,46 @@ function renderGraphSvg(data) {
     ty = drag.ty + dy;
     apply();
   });
-  const stopPan = (event) => {
+  const finishNodeDrag = () => {
+    if (!dragNode) return;
+    const nodeEl = dragNode.el;
+    const didMove = moved;
+    dragNode = null;
+    if (didMove) {
+      suppressClick = true;
+      setTimeout(() => { suppressClick = false; }, 0);
+    } else {
+      activateNode(nodeEl);
+    }
+  };
+  const stopPan = () => {
     if (!drag) return;
     drag = null;
     wrap.classList.remove("panning");
     if (moved) {
       suppressClick = true;
       setTimeout(() => { suppressClick = false; }, 0);
-      return;
-    }
-    if (event && event.clientX !== undefined) {
-      const hit = document.elementFromPoint(event.clientX, event.clientY);
-      const nodeEl = hit && hit.closest ? hit.closest(".graph-node") : null;
-      if (nodeEl && nodeEl.__graphNode) {
-        state.activeNode = nodeEl.__graphNode.name;
-        for (const g of document.querySelectorAll(".graph-node")) g.classList.toggle("active", g === nodeEl);
-        const card = document.querySelector(".graph-card");
-        if (card && !card.classList.contains("detail-expanded")) {
-          card.classList.add("detail-expanded");
-          $("btn-graph-detail").textContent = "свернуть";
-        }
-        showNodeDetail(nodeEl.__graphNode, nodeEl.__graphData);
-        if (nodeEl.__graphNode.line) focusSection(nodeEl.__graphNode.line);
-      }
     }
   };
-  wrap.addEventListener("pointerup", stopPan);
-  wrap.addEventListener("pointercancel", () => { drag = null; wrap.classList.remove("panning"); });
-  wrap.addEventListener("pointerleave", () => { drag = null; wrap.classList.remove("panning"); });
+  wrap.addEventListener("pointerup", () => {
+    if (dragNode) finishNodeDrag();
+    else stopPan();
+  });
+  wrap.addEventListener("pointercancel", () => {
+    drag = null;
+    dragNode = null;
+    wrap.classList.remove("panning");
+  });
   wrap.addEventListener("click", (event) => {
     if (!suppressClick) return;
     event.stopPropagation();
     event.preventDefault();
   }, true);
   wrap.addEventListener("wheel", (event) => {
-    if (!event.ctrlKey) return;
+    if (event.target.closest && event.target.closest(".graph-controls")) return;
     event.preventDefault();
     const old = scale;
-    scale = Math.min(2.5, Math.max(0.35, scale - event.deltaY * 0.001));
+    scale = Math.min(3, Math.max(0.18, scale - event.deltaY * 0.0015));
     const rect = wrap.getBoundingClientRect();
     const mx = event.clientX - rect.left;
     const my = event.clientY - rect.top;
@@ -1777,9 +1935,15 @@ function renderGraphSvg(data) {
     apply();
   }, { passive: false });
   const controls = el("div", "graph-controls");
-  controls.append(button("−", "ghost", () => { scale = Math.max(0.35, scale - 0.15); apply(); }));
-  controls.append(button("+", "ghost", () => { scale = Math.min(2.5, scale + 0.15); apply(); }));
+  controls.append(button("−", "ghost", () => { scale = Math.max(0.18, scale - 0.15); apply(); }));
+  controls.append(button("+", "ghost", () => { scale = Math.min(3, scale + 0.15); apply(); }));
+  controls.append(button("По размеру", "ghost", fit));
   controls.append(button("Сброс", "ghost", () => { tx = 0; ty = 0; scale = 1; apply(); }));
+  for (const control of controls.querySelectorAll("button")) {
+    const labels = { "−": "Уменьшить масштаб", "+": "Увеличить масштаб", "По размеру": "Вписать весь граф", "Сброс": "Сбросить масштаб и сдвиг" };
+    control.title = labels[control.textContent] || "";
+  }
+  wrap.title = "Колесо — масштаб, перетаскивание фона — сдвиг, узла — перемещение";
   wrap.append(controls);
   apply();
 
@@ -1840,8 +2004,29 @@ function init() {
   $("btn-editor").addEventListener("click", showEditor);
   $("btn-graph-detail").addEventListener("click", () => {
     const card = document.querySelector(".graph-card");
-    const expanded = card.classList.toggle("detail-expanded");
-    $("btn-graph-detail").textContent = expanded ? "свернуть" : "развернуть";
+    const expanded = card.classList.toggle("graph-expanded");
+    $("btn-graph-detail").textContent = expanded ? "Свернуть" : "Развернуть";
+    $("btn-graph-detail").title = expanded ? "Свернуть граф" : "Развернуть граф на всё окно";
+    const refit = () => {
+      const wrap = document.querySelector(".graph-wrap");
+      if (wrap && wrap.__fitGraph) wrap.__fitGraph();
+    };
+    refit();
+    setTimeout(refit, 80);
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    const card = document.querySelector(".graph-card.graph-expanded");
+    if (!card) return;
+    card.classList.remove("graph-expanded");
+    $("btn-graph-detail").textContent = "Развернуть";
+    $("btn-graph-detail").title = "Развернуть граф на всё окно";
+    const refit = () => {
+      const wrap = document.querySelector(".graph-wrap");
+      if (wrap && wrap.__fitGraph) wrap.__fitGraph();
+    };
+    refit();
+    setTimeout(refit, 80);
   });
   $("btn-corpus").addEventListener("click", openCheckTab);
   $("btn-check-refresh").addEventListener("click", () => runCorpus(true));
