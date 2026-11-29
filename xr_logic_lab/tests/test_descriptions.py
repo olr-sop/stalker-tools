@@ -61,6 +61,13 @@ class DescriptionTests(unittest.TestCase):
         self.assertIn("skip_transfer_enemy", self.registry.schemes["mob_camp"].optional_fields)
         self.assertIn("aggressive_home", self.registry.schemes["mob_home"].optional_fields)
 
+    def test_every_registered_scheme_has_details(self):
+        missing = [
+            name for name in self.registry.order
+            if not get_scheme_info(name, self.registry.schemes[name]).details
+        ]
+        self.assertEqual(missing, [])
+
     def test_commented_fields_are_ignored(self):
         text = (
             '-- utils.cfg_get_string(ini, section, "commented", npc, true)\n'

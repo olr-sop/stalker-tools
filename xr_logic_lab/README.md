@@ -65,7 +65,7 @@ python -m unittest discover -s xr_logic_lab\tests
 check_xr_logic_lab.cmd D:\Games\OLR\gamedata
 ```
 
-Сейчас: **80 тестов**, **90 диагностик** корпуса (67 P1, 23 P2, 0 P0),
+Сейчас: **81 тестов**, **90 диагностик** корпуса (67 P1, 23 P2, 0 P0),
 GULAG — **8 P2**, 0 P0/P1.
 
 ## Ограничения

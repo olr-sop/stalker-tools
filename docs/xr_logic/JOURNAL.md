@@ -976,4 +976,17 @@ Deep cards, golden-тесты, AI-пути, spawn, визуальный реда
   `sr_sound`, `mob_camp`, `mob_home`, `mob_jump` получили новые поля.
 - `scheme_guides.py`: подробные блоки для walker/camper/remark, mob_*,
   sr_sound/sr_timer/sr_teleport, ph_door/ph_gate.
-- 80 тестов.
+- 81 тестов.
+
+
+---
+
+## Шаг 34 — 2026-11-29 — добиты все карточки
+
+- `scheme_guides_extra.py`: 50 подробных блоков для оставшихся схем.
+- 80/80 схем имеют `details`; тест `test_every_registered_scheme_has_details`.
+- Проверены `sr_*` (свет, карта, таймер, телепорт, пси, вода, радиация,
+  deadzone), `ph_*`, `heli_move`, `mob_*`, stalker-движение и OLR-сервис.
+- Исправлены `sr_subtitle.showtime` (секунды), `sr_zone_dead` (не убивает,
+  а отключает карту/ПДА и сажает батареи), `sr_particle.mode`.
+- 81 тест.

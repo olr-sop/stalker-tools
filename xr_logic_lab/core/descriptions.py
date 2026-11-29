@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from .generic_schemes import GENERIC_CARDS
 from .registry import SchemeSpec
 from .scheme_guides import SCHEME_GUIDES
+from .scheme_guides_extra import EXTRA_GUIDES
 
 
 @dataclass
@@ -299,7 +300,7 @@ SCHEME_FIELD_HINTS: dict[str, dict[str, str]] = {
     "sr_subtitle": {
         "name": "id текста субтитра из config/text/*",
         "from_actor": "показывать субтитр как реплику актора",
-        "showtime": "сколько мс держать субтитр",
+        "showtime": "сколько секунд держать субтитр",
         "cond": "condlist: показывать ли субтитр",
     },
     "sr_mapspot": {
@@ -607,9 +608,9 @@ CURATED: dict[str, dict] = {
     },
     "heli_move": {
         "summary": "Вертолёт: движение по пути, взгляд, стрельба, здоровье.",
-        "how": ["set_scheme читает path_move/velocity/path_look/flags.", "update/waypoint_callback/check_health_flags.", "save/load."],
-        "usage": "[logic]\nactive = heli_move\n\n[heli_move]\npath_move = heli_path\nvelocity = 10\npath_look = heli_look",
-        "notes": ["path_move/velocity обязательны."],
+        "how": ["set_scheme читает path_move/default_velocity/path_look/flags.", "update/waypoint_callback/check_health_flags.", "save/load."],
+        "usage": "[logic]\nactive = heli_move\n\n[heli_move]\npath_move = heli_path\ndefault_velocity = 10\npath_look = heli_look",
+        "notes": ["path_move обязателен; default_velocity опционален."],
     },
 }
 
@@ -996,14 +997,14 @@ DEEP_CARDS: dict[str, dict] = {
         "notes": ["Нет обязательных полей.", "Проверяйте геометрию рестриктора."],
     },
     "sr_zone_dead": {
-        "summary": "Мёртвая зона: отключает/убивает объекты внутри.",
+        "summary": "Отключает миникарту/ПДА и сажает батареи и заряд экзоскелета.",
         "how": [
             "set_scheme/update проверяют актора.",
-            "zone_enter/leave управляют состоянием.",
-            "Полей нет.",
+            "zone_enter отключает карту/ПДА и собирает батареи.",
+            "zone_leave возвращает карту/ПДА.",
         ],
         "usage": "[logic]\nactive = sr_zone_dead\n\n[sr_zone_dead]\n",
-        "notes": ["Нет обязательных полей.", "Осторожно с сюжетными NPC."],
+        "notes": ["Нет обязательных полей.", "Не наносит прямой урон."],
     },
     "sr_no_weapon": {
         "summary": "Запрет оружия в зоне.",
@@ -1016,14 +1017,14 @@ DEEP_CARDS: dict[str, dict] = {
         "notes": ["Нет обязательных полей.", "Не конфликтует с sr_water."],
     },
     "sr_light": {
-        "summary": "Включает/выключает свет при входе.",
+        "summary": "Принудительно включает/выключает фонарики NPC в зоне.",
         "how": [
             "set_scheme читает light_on.",
-            "zone_enter/leave переключают свет.",
-            "update не нужен.",
+            "zone_enter/leave переключают фонарик.",
+            "update/check_light учитывают время суток.",
         ],
         "usage": "[logic]\nactive = sr_light\n\n[sr_light]\nlight_on = true",
-        "notes": ["light_on — bool.", "Свет должен существовать на уровне."],
+        "notes": ["light_on — bool.", "Фонарик должен быть у NPC."],
     },
     "sr_mapspot": {
         "summary": "Ставит метку на карту.",
@@ -1043,7 +1044,7 @@ DEEP_CARDS: dict[str, dict] = {
             "update двигает партикл по path.",
         ],
         "usage": "[logic]\nactive = sr_particle\n\n[sr_particle]\nname = my_particle\npath = particle_path\nmode = 2",
-        "notes": ["name/path/mode обязательны.", "looped — bool."],
+        "notes": ["name/path/mode обязательны.", "mode: 1 — ANM, 2 — patrol path.", "looped — bool."],
     },
     "sr_postprocess": {
         "summary": "Постобработка экрана в зоне.",
@@ -1072,8 +1073,8 @@ DEEP_CARDS: dict[str, dict] = {
             "zone_enter показывает субтитр.",
             "zone_leave скрывает.",
         ],
-        "usage": "[logic]\nactive = sr_subtitle\n\n[sr_subtitle]\nname = my_subtitle\nshowtime = 5000",
-        "notes": ["name обязателен.", "Текст — в текстовых XML."],
+        "usage": "[logic]\nactive = sr_subtitle\n\n[sr_subtitle]\nname = my_subtitle\nshowtime = 5",
+        "notes": ["name обязателен.", "showtime — секунды.", "Текст — в текстовых XML."],
     },
     "sr_tip": {
         "summary": "Подсказка при входе в зону.",
@@ -1090,6 +1091,8 @@ DEEP_CARDS: dict[str, dict] = {
 CURATED.update(DEEP_CARDS)
 CURATED.update(GENERIC_CARDS)
 for _name, _extra in SCHEME_GUIDES.items():
+    CURATED.setdefault(_name, {}).update(_extra)
+for _name, _extra in EXTRA_GUIDES.items():
     CURATED.setdefault(_name, {}).update(_extra)
 
 

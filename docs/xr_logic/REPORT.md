@@ -413,4 +413,16 @@ check_xr_logic_lab.cmd Q:\OLRDev\OLR\gamedata
 - Сканер реестра теперь видит прямые `ini:r_string`/`ini:line_exist`.
 - Подробные блоки в карточках `walker`, `camper`, `remark`, `mob_*`,
   `sr_sound`, `sr_timer`, `sr_teleport`, `ph_door`, `ph_gate`.
-- 80 тестов; 90 диагностик корпуса, GULAG 8 P2.
+- 81 тестов; 90 диагностик корпуса, GULAG 8 P2.
+
+
+---
+
+## 22. Обновление 22 — 2026-11-29 — 80/80 карточек
+
+- Все 80 зарегистрированных схем получили подробный блок `details`.
+- Добавлены разборы stalker-движения, OLR-сервисов, мутантов, `ph_*`,
+  `fx_sound`, `heli_move` и всех `sr_*`.
+- Исправлены неточности: `sr_subtitle` (секунды), `sr_zone_dead`
+  (миникарта/ПДА/батареи), `sr_particle` (mode 1/2), `sr_sleep` (отключён).
+- 81 тест; 90 диагностик корпуса, GULAG 8 P2.

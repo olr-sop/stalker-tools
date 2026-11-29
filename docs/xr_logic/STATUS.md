@@ -414,4 +414,17 @@ python -m xr_logic_lab --gamedata Q:\OLRDev\OLR\gamedata validate --no-paths
   `mob_home` — `aggressive_home`.
 - Карточки `walker`, `camper`, `remark`, `mob_*`, `sr_sound`, `sr_timer`,
   `sr_teleport`, `ph_door`, `ph_gate` дополнены.
-- 80 тестов; корпус и GULAG без изменений.
+- 81 тестов; корпус и GULAG без изменений.
+
+
+---
+
+## Обновление 22 — 2026-11-29 — 80/80 карточек
+
+- Подробные блоки добавлены для всех оставшихся схем.
+- 80/80 зарегистрированных схем имеют `details`.
+- Покрыты: `sleeper`, `kamp`, `follower`, `rest`, `patrol`, сервисные
+  OLR-схемы, `mob_*`, `ph_*`, `fx_sound`, `heli_move`, `sr_*`.
+- Исправлены `sr_subtitle` (секунды), `sr_zone_dead` (миникарта/ПДА/батареи),
+  `sr_particle` (mode 1/2), `sr_sleep` (отключён).
+- 81 тест; корпус и GULAG без изменений.
