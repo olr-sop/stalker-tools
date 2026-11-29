@@ -725,17 +725,43 @@ async function loadRegistry() {
   }
 }
 
+function stypeLabel(scheme) {
+  const labels = {
+    stype_stalker: "сталкеры",
+    stype_mobile: "мутанты",
+    stype_item: "предметы",
+    stype_restrictor: "рестрикторы",
+    stype_heli: "вертолёты",
+  };
+  return scheme.stype_label || labels[scheme.stype] || String(scheme.stype || "").replace("stype_", "");
+}
+
 function renderSchemeList() {
   const filter = $("scheme-filter").value.trim().toLowerCase();
   const list = $("scheme-list");
   list.textContent = "";
   for (const scheme of state.registry) {
-    const haystack = `${scheme.scheme} ${scheme.file} ${scheme.stype}`.toLowerCase();
+    const haystack = `${scheme.scheme} ${scheme.file} ${scheme.stype} ${stypeLabel(scheme)}`.toLowerCase();
     if (filter && !haystack.includes(filter)) continue;
     const item = el("div", "scheme-item");
     if (state.selectedScheme === scheme.scheme) item.classList.add("active");
-    item.append(el("span", "", scheme.scheme), el("span", "type", scheme.stype.replace("stype_", "")));
+    item.append(el("span", "", scheme.scheme), el("span", "type", stypeLabel(scheme)));
+    item.title = scheme.stype;
     item.addEventListener("click", () => showScheme(scheme.scheme));
+    list.append(item);
+  }
+  const guideHaystack = "вложенные схемы generic helper справочник danger_condition meet wounded combat_ignore";
+  if (!filter || guideHaystack.includes(filter)) {
+    const item = el("div", "scheme-item");
+    item.append(el("span", "", "Вложенные схемы"), el("span", "type", "справочник"));
+    item.title = "Generic-схемы и helper-секции: danger_condition, meet, wounded, combat_ignore…";
+    item.addEventListener("click", () => {
+      state.selectedScheme = null;
+      state.currentPath = null;
+      renderSchemeList();
+      renderSpawnList();
+      showDocs("16_nested_schemes.md");
+    });
     list.append(item);
   }
 }

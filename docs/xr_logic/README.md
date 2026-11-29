@@ -218,3 +218,23 @@
 - hover подчёркивает, click подсвечивает блок секции;
 - graph node синхронизируется.
 - [GULAG_LTX.md](GULAG_LTX.md) — ресёрч gulag-файлов, работ и путей (реализация ещё не начата).
+
+
+---
+
+## Обновление 15 — 2026-11-29 — схемы внутри схем
+
+- Новый раздел [16_nested_schemes.md](16_nested_schemes.md): generic-схемы,
+  helper-секции, `danger_condition`, `meet`, `wounded`, `combat_ignore`,
+  `combat`, `death`, `use`, `hit`, `abuse`, `help_wounded`, `actor_dialogs`,
+  `mob_*`, `ph_on_hit`.
+- Разобрано, какие поля читаются из `[logic]`, а какие — из активной
+  state-секции при каждой активации.
+- `danger_condition` описан по `xr_danger.script`: радиусы в метрах,
+  квадраты дистанций, инерция, `ignore_types`, фильтры evaluator.
+- Отмечено legacy-поле `ignore_distance_danger_hit`, которое текущий скрипт
+  не читает (рабочее поле — `ignore_distance_hit`).
+- `stype_mobile` явно обозначен как **мутанты**, а не «mobile».
+- В UI: карточки generic-схем получили блок «Подробно», список схем —
+  пункт «Вложенные схемы», тип `stype_mobile` показывается как «мутанты».
+- 77 тестов.

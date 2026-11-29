@@ -945,3 +945,18 @@ Deep cards, golden-тесты, AI-пути, spawn, визуальный реда
 - Добавлено `.graph-svg { overflow: visible; }`; клип работает только по `graph-wrap`.
 - Проверено перетаскиванием `death` выше первой колонки: узел остаётся видимым.
 - 74 теста.
+
+
+---
+
+## Шаг 32 — 2026-11-29 — вложенные схемы и danger_condition
+
+- `xr_danger.script`: разобраны defaults, `^2` для дистанций, инерция,
+  `ignore_types`, порядок фильтрации evaluator.
+- Найдено: `ignore_distance_danger_hit` не читается, рабочее поле —
+  `ignore_distance_hit`; `combat_ignore_cond` в `[combat_ignore]` тоже
+  игнорируется, условия читаются из state-секции.
+- `descriptions.py`: поле `details`, карточки generic-схем, `stype_label`.
+- Новый `core/generic_schemes.py` и `docs/xr_logic/16_nested_schemes.md`.
+- UI: пункт «Вложенные схемы», тип `мутанты` вместо `mobile`.
+- 77 тестов.

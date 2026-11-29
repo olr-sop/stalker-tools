@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from .generic_schemes import GENERIC_CARDS
 from .registry import SchemeSpec
 
 
@@ -21,8 +22,26 @@ class SchemeInfo:
     how: list[str] = field(default_factory=list)
     usage: str = ""
     notes: list[str] = field(default_factory=list)
+    details: str = ""
     origin: str = "standard"
     origin_note: str = ""
+
+
+STYPE_LABELS: dict[str, str] = {
+    "stype_stalker": "сталкеры",
+    "stype_mobile": "мутанты",
+    "stype_item": "предметы",
+    "stype_restrictor": "рестрикторы",
+    "stype_heli": "вертолёты",
+}
+
+
+def stype_label(stype: str) -> str:
+    """Human label for a scheme stype.
+
+    ``stype_mobile`` is X-Ray's mutant type, not "mobile" as in phone/UI.
+    """
+    return STYPE_LABELS.get(stype, stype.removeprefix("stype_"))
 
 
 FIELD_HINTS: dict[str, str] = {
@@ -362,7 +381,7 @@ SCHEME_FIELD_HINTS: dict[str, dict[str, str]] = {
     },
     "mob_trader": {
         "sound_phrase": "ключ фразы из mob_sound.script",
-        "trade": "ассортимент торговца mobile (не поле LTX; задаётся script_trader)",
+        "trade": "ассортимент торговца-мутанта (не поле LTX; задаётся script_trader)",
     },
     "heli_move": {
         "path_move": "путь движения вертолёта",
@@ -721,7 +740,7 @@ DEEP_CARDS: dict[str, dict] = {
             "Эффекты выполняются до/после смены секции.",
         ],
         "usage": "[logic]\nactive = walker\non_death = death@default\n\n[death@default]\non_info = %+npc_dead%",
-        "notes": ["on_death — generic-поле, не active.", "Для mobile работает через mob_death."],
+        "notes": ["on_death — generic-поле, не active.", "Для мутантов (stype_mobile) работает через mob_death."],
     },
     "hit": {
         "summary": "Generic-схема попадания: on_hit выбирает реакцию.",
@@ -741,7 +760,7 @@ DEEP_CARDS: dict[str, dict] = {
             "Для item используйте ph_use/ph_* схемы.",
         ],
         "usage": "[logic]\nactive = walker\non_use = use@default\n\n[use@default]\non_info = {+talk} meet",
-        "notes": ["Не работает на mobile/item.", "Проверяйте, что on_use не перетёрт."],
+        "notes": ["Не работает на мутантах и предметах.", "Проверяйте, что on_use не перетёрт."],
     },
     "mob_fake_death": {
         "summary": "Монстр имитирует смерть и возвращается в бой/сцену.",
@@ -801,7 +820,7 @@ DEEP_CARDS: dict[str, dict] = {
             "disable_scheme сбрасывает enabled.",
         ],
         "usage": "[logic]\nactive = mob_walker\n\n[mob_walker]\non_combat = mob_combat",
-        "notes": ["Проверяйте сброс enabled при повторной активации.", "Работает только для mobile."],
+        "notes": ["Проверяйте сброс enabled при повторной активации.", "Работает только для мутантов (stype_mobile)."],
     },
     "mob_death": {
         "summary": "Монстр переключает секцию по on_death.",
@@ -1066,6 +1085,7 @@ DEEP_CARDS: dict[str, dict] = {
 }
 
 CURATED.update(DEEP_CARDS)
+CURATED.update(GENERIC_CARDS)
 
 
 def scheme_origin(scheme: str, spec: SchemeSpec) -> tuple[str, str]:
@@ -1113,6 +1133,7 @@ def get_scheme_info(scheme: str, spec: SchemeSpec | None) -> SchemeInfo:
         how=how,
         usage=usage,
         notes=notes,
+        details=curated.get("details", ""),
         origin=origin,
         origin_note=origin_note,
     )

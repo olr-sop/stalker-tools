@@ -380,3 +380,19 @@ check_xr_logic_lab.cmd Q:\OLRDev\OLR\gamedata
 - Узел обрезается только видимой областью карточки графа, а не старым `viewBox`.
 - **По размеру** учитывает перемещённые узлы.
 - 74 теста.
+
+
+---
+
+## 20. Обновление 20 — 2026-11-29 — вложенные схемы
+
+![Карточка danger](../assets/screenshots/xr_logic_lab_danger.jpg)
+
+- Новый справочник [16_nested_schemes.md](16_nested_schemes.md): generic-схемы,
+  helper-секции и порядок их подключения.
+- `danger_condition` разобран по исходнику `xr_danger.script`: 11 полей,
+  defaults, радиусы в метрах, инерция, `ignore_types`, фильтры evaluator.
+- В карточках UI появился блок «Подробно»; `danger` показывает таблицу
+  `danger_condition`.
+- `stype_mobile` — **мутанты**, не «mobile»; исправлены подписи в UI.
+- 77 тестов; корпус 90 диагностик, GULAG 8 P2.

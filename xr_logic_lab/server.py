@@ -17,7 +17,7 @@ import markdown
 
 from .core.condlist import Clause
 from .core.corpus import find_examples, scheme_of
-from .core.descriptions import FIELD_TYPE_HINTS, field_hint, get_scheme_info
+from .core.descriptions import FIELD_TYPE_HINTS, field_hint, get_scheme_info, stype_label
 from .core.editor_model import EditError, add_section, add_transition, delete_section, diff, rename_section, set_field
 from .core.graph import build_graph
 from .core.gulag import job_summary, load_gulag_corpus
@@ -257,6 +257,7 @@ class Handler(BaseHTTPRequestHandler):
                         "scheme": name,
                         "file": registry.schemes[name].file,
                         "stype": registry.schemes[name].stype,
+                        "stype_label": stype_label(registry.schemes[name].stype),
                         "required": sorted(registry.schemes[name].required_fields),
                         "optional": sorted(registry.schemes[name].optional_fields),
                         "methods": sorted(registry.schemes[name].methods),
@@ -456,7 +457,7 @@ class Handler(BaseHTTPRequestHandler):
             )
             intro = (
                 f"<h1>{name} {origin_badge}</h1><p>{info.summary}</p>"
-                f"<p><b>Тип:</b> {info.stype} &middot; <b>Файл:</b> {info.file}.script</p>"
+                f"<p><b>Тип:</b> {stype_label(info.stype)} <code>{info.stype}</code> &middot; <b>Файл:</b> {info.file}.script</p>"
             )
             if info.origin_note and info.origin != "standard":
                 intro += f"<p class=\"manual-note\">{info.origin_note}</p>"
@@ -490,6 +491,8 @@ class Handler(BaseHTTPRequestHandler):
                 type_notes = [FIELD_TYPE_HINTS[k] for k in used_types if k in FIELD_TYPE_HINTS]
                 if type_notes:
                     intro += "<h3>Что означают типы</h3><ul>" + "".join(f"<li>{x}</li>" for x in type_notes) + "</ul>"
+            if info.details:
+                intro += "<h2>Подробно</h2>" + _render_markdown(info.details)
             examples_html = ""
             if examples:
                 examples_html = "<h2>Примеры</h2><ul>" + "".join(

@@ -36,10 +36,11 @@ run_xr_logic_lab.cmd D:\Games\OLR\gamedata
 check_xr_logic_lab.cmd D:\Games\OLR\gamedata
 ```
 
-- 80 схем, 1192 LTX, 74 теста.
+- 80 схем, 1192 LTX, 77 тестов.
 - 90 диагностик корпуса: 67 P1, 23 P2, 0 P0.
 - GULAG: 138 статических работ, 8 P2.
 - Вкладки: Файлы, Схемы, Spawn, Gulag, Ошибки.
+- Справочник **Схемы внутри схем**: `danger_condition`, `meet`, `wounded`, `combat_ignore` и generic-схемы.
 - Web UI: `http://127.0.0.1:8765/`.
 
 Запись в `gamedata` — только по явной кнопке **Сохранить**.
@@ -49,6 +50,7 @@ check_xr_logic_lab.cmd D:\Games\OLR\gamedata
 - [Установка](docs/installation.md)
 - [Архитектура](docs/architecture.md)
 - [XR Logic](docs/xr_logic/README.md)
+- [Схемы внутри схем](docs/xr_logic/16_nested_schemes.md)
 - [Ошибки и решения](docs/troubleshooting.md)
 
 Тесты XR Logic Lab:
